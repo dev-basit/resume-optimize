@@ -12,7 +12,10 @@ export function JobDescriptionInput({
   heightClass = "h-[26rem]",
   title = "Job description",
   leading,
+  footer,
   className,
+  onClear,
+  canClear,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -22,7 +25,13 @@ export function JobDescriptionInput({
   title?: string;
   /** Extra fields rendered above the description (e.g. job title). */
   leading?: ReactNode;
+  /** Extra content rendered below the description (e.g. actions). */
+  footer?: ReactNode;
   className?: string;
+  /** Custom Clear action (e.g. also clear related fields). Defaults to clearing the description. */
+  onClear?: () => void;
+  /** Whether Clear is shown. Defaults to "the description is not empty". */
+  canClear?: boolean;
 }) {
   return (
     <Card
@@ -31,8 +40,8 @@ export function JobDescriptionInput({
       title={title}
       description="Paste the complete posting: title, company, responsibilities, requirements, and nice-to-haves."
       actions={
-        value ? (
-          <button type="button" className={buttonStyles.ghost} onClick={() => onChange("")} disabled={disabled}>
+        (canClear ?? Boolean(value)) ? (
+          <button type="button" className={buttonStyles.ghost} onClick={onClear ?? (() => onChange(""))} disabled={disabled}>
             Clear
           </button>
         ) : null
@@ -57,6 +66,7 @@ export function JobDescriptionInput({
       <p className="mt-1.5 text-right text-xs text-zinc-500 dark:text-zinc-400">
         {value.length.toLocaleString()} / {MAX_JD_CHARS.toLocaleString()}
       </p>
+      {footer}
     </Card>
   );
 }

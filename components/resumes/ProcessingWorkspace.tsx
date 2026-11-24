@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { JobDescriptionInput } from "@/components/resume/JobDescriptionInput";
-import { Alert, Card, FieldError, Spinner, buttonStyles, cx, inputStyles, labelStyles } from "@/components/resume/ui";
+import { Alert, FieldError, Spinner, buttonStyles, cx, inputStyles, labelStyles } from "@/components/resume/ui";
 import { ClientApiError } from "@/lib/client/api";
 import { errorMessage, request } from "@/lib/client/request";
 import { MIN_JD_CHARS } from "@/lib/validation";
@@ -40,7 +40,7 @@ export function ProcessingWorkspace() {
   return (
     // On wide screens the workspace fills exactly one viewport (minus the main
     // area's vertical padding); each column scrolls on its own, not the page.
-    <div className="xl:flex xl:h-[calc(100dvh-4rem)] xl:flex-col">
+    <div className="lg:flex lg:h-[calc(100dvh-3rem)] lg:flex-col">
       {/* Accessible page title without a visible header (keeps the workspace compact). */}
       <h1 className="sr-only">Resume Processing</h1>
       {isClient ? (
@@ -233,19 +233,56 @@ function Workspace() {
     ) : null;
 
   return (
-    <div className="grid gap-6 xl:min-h-0 xl:flex-1 xl:grid-cols-[minmax(0,25rem)_minmax(0,1fr)] xl:gap-5">
+    <div className="grid gap-6 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] lg:gap-4 xl:grid-cols-[minmax(0,26rem)_minmax(0,1fr)]">
       {/* Left: inputs, start, history */}
-      <div className="flex min-w-0 flex-col gap-4 [scrollbar-width:thin] xl:min-h-0 xl:overflow-y-auto xl:pr-1">
+      <div className="flex min-w-0 flex-col gap-4 [scrollbar-width:thin] lg:min-h-0 lg:gap-3 lg:overflow-y-auto">
         <JobDescriptionInput
           value={jobDescription}
           onChange={updateDraft}
           disabled={starting}
           step={0}
-          className="flex flex-col xl:flex-1"
-          heightClass="h-72 xl:h-auto xl:min-h-[7rem] xl:flex-1"
+          className="flex flex-col lg:flex-[1_0_auto] lg:p-4 lg:[&>header]:mb-3"
+          heightClass="h-72 lg:h-auto lg:min-h-[6rem] lg:flex-1"
           title="Job information"
+          canClear={Boolean(jobTitle || jobDescription)}
+          onClear={() => {
+            updateTitle("");
+            updateDraft("");
+          }}
+          footer={
+            <div className="mt-3 border-t border-zinc-200 pt-3 dark:border-zinc-800">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+                {steps.map((s) => (
+                  <span key={s.id} className="inline-flex items-center gap-1.5 text-zinc-600 dark:text-zinc-400">
+                    <span className={cx("size-2 shrink-0 rounded-full", s.ready ? "bg-emerald-500" : "bg-amber-500")} aria-hidden />
+                    Step {s.order}: {s.name}
+                    <span className="sr-only">{s.ready ? "(ready)" : "(needs a prompt)"}</span>
+                  </span>
+                ))}
+              </div>
+              <div className="mt-2.5 flex gap-2">
+                {run && !isProcessing ? (
+                  <button type="button" className={buttonStyles.secondary} onClick={() => selectRun(null)}>
+                    Clear results
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  className={cx(buttonStyles.primary, "flex-1")}
+                  onClick={start}
+                  disabled={starting || isProcessing || !ready}
+                  title={!ready && overviewLoaded ? "Finish setup first" : undefined}
+                >
+                  {starting || isProcessing ? <Spinner /> : null}
+                  {isProcessing ? "Processing…" : "Start Processing"}
+                </button>
+              </div>
+              {validation ? <div className="mt-2.5"><Alert>{validation}</Alert></div> : null}
+              {error ? <div className="mt-2.5"><Alert>{error}</Alert></div> : null}
+            </div>
+          }
           leading={
-            <div className="mb-4">
+            <div className="mb-3">
               <label htmlFor="job-title" className={labelStyles}>
                 Job title
               </label>
@@ -264,45 +301,13 @@ function Workspace() {
           }
         />
 
-        <Card className="shrink-0 sm:p-5">
-          <div className="space-y-3">
-            <div className="flex flex-col gap-1 text-sm">
-              {steps.map((s) => (
-                <span key={s.id} className="inline-flex items-center gap-1.5 text-zinc-600 dark:text-zinc-400">
-                  <span className={cx("size-2 shrink-0 rounded-full", s.ready ? "bg-emerald-500" : "bg-amber-500")} aria-hidden />
-                  Step {s.order}: {s.name}
-                  <span className="sr-only">{s.ready ? "(ready)" : "(needs a prompt)"}</span>
-                </span>
-              ))}
-            </div>
-            <div className="flex gap-2">
-              {run && !isProcessing ? (
-                <button type="button" className={buttonStyles.secondary} onClick={() => selectRun(null)}>
-                  Clear results
-                </button>
-              ) : null}
-              <button
-                type="button"
-                className={cx(buttonStyles.primary, "flex-1")}
-                onClick={start}
-                disabled={starting || isProcessing || !ready}
-                title={!ready && overviewLoaded ? "Finish setup first" : undefined}
-              >
-                {starting || isProcessing ? <Spinner /> : null}
-                {isProcessing ? "Processing…" : "Start Processing"}
-              </button>
-            </div>
-          </div>
-          {validation ? <div className="mt-3"><Alert>{validation}</Alert></div> : null}
-          {error ? <div className="mt-3"><Alert>{error}</Alert></div> : null}
-        </Card>
 
-        <div className="shrink-0 rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
+        <div className="shrink-0 rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm lg:flex lg:min-h-[8.5rem] lg:shrink lg:flex-col lg:py-3 dark:border-zinc-800 dark:bg-zinc-900">
           <h2 className="mb-2 text-sm font-semibold text-zinc-900 dark:text-zinc-50">Recent runs</h2>
           {runs.length === 0 ? (
             <p className="text-sm text-zinc-500 dark:text-zinc-400">No processing runs yet.</p>
           ) : (
-            <ul className="max-h-56 space-y-1 overflow-y-auto xl:max-h-44">
+            <ul className="max-h-56 space-y-0.5 overflow-y-auto [scrollbar-width:thin] lg:max-h-none lg:min-h-0 lg:flex-1">
               {runs.map((r) => (
                 <li key={r.id} className="group flex items-center gap-1">
                   <button
@@ -341,14 +346,14 @@ function Workspace() {
       </div>
 
       {/* Right: setup status, step progress and results */}
-      <div className="min-w-0 space-y-4 [scrollbar-width:thin] xl:min-h-0 xl:overflow-y-auto xl:pr-1">
+      <div className="min-w-0 space-y-4 [scrollbar-width:thin] lg:min-h-0 lg:overflow-y-auto lg:pr-1">
         {setupAlert}
         {run ? (
           <ProcessingWorkflow run={run} onRetry={retry} retrying={retrying} />
         ) : currentRunId ? (
           <div className="flex items-center gap-2 text-sm text-zinc-500"><Spinner /> Loading processing run…</div>
         ) : (
-          <div className="hidden h-full min-h-[16rem] flex-col items-center justify-center rounded-2xl border border-dashed border-zinc-300 bg-white/50 px-6 text-center xl:flex dark:border-zinc-700 dark:bg-zinc-900/40">
+          <div className="hidden h-full min-h-[16rem] flex-col items-center justify-center rounded-2xl border border-dashed border-zinc-300 bg-white/50 px-6 text-center lg:flex dark:border-zinc-700 dark:bg-zinc-900/40">
             <p className="text-sm font-medium text-zinc-700 dark:text-zinc-300">Step progress and results appear here</p>
             <p className="mt-1 max-w-sm text-sm text-zinc-500 dark:text-zinc-400">
               Enter the job title and description, then click Start Processing, or open a run from Recent runs.

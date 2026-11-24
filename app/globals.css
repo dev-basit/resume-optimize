@@ -16,6 +16,8 @@
   :root {
     --background: #0a0a0a;
     --foreground: #ededed;
+    /* Native form controls and scrollbars match the dark theme. */
+    color-scheme: dark;
   }
 }
 
