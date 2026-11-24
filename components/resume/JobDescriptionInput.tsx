@@ -12,6 +12,7 @@ export function JobDescriptionInput({
   heightClass = "h-[26rem]",
   title = "Job description",
   leading,
+  className,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -21,9 +22,11 @@ export function JobDescriptionInput({
   title?: string;
   /** Extra fields rendered above the description (e.g. job title). */
   leading?: ReactNode;
+  className?: string;
 }) {
   return (
     <Card
+      className={className}
       step={step}
       title={title}
       description="Paste the complete posting: title, company, responsibilities, requirements, and nice-to-haves."
