@@ -4,12 +4,22 @@ import type { AIErrorCode } from "@/types/ai";
 export class AIError extends Error {
   readonly code: AIErrorCode;
   readonly status: number;
+  /** Last raw model output, when the failure happened after a response (e.g. invalid JSON). */
+  readonly rawResponse?: string;
+  /** Validation details for invalid responses (safe to log; no secrets). */
+  readonly details?: string;
 
-  constructor(code: AIErrorCode, message: string, options?: { cause?: unknown }) {
+  constructor(
+    code: AIErrorCode,
+    message: string,
+    options?: { cause?: unknown; rawResponse?: string; details?: string },
+  ) {
     super(message, options);
     this.name = "AIError";
     this.code = code;
     this.status = STATUS_BY_CODE[code];
+    this.rawResponse = options?.rawResponse;
+    this.details = options?.details;
   }
 }
 

@@ -13,7 +13,13 @@ import OpenAI, {
 import type { ChatCompletionCreateParamsNonStreaming } from "openai/resources/chat/completions";
 import { z } from "zod";
 import type { ProviderConfig, StructuredOutputMode } from "@/lib/env";
-import type { AIProvider, ChatMessage, GenerateJSONParams, GenerateTextParams } from "@/types/ai";
+import type {
+  AIProvider,
+  ChatMessage,
+  GenerateJSONParams,
+  GenerateTextParams,
+  StructuredResult,
+} from "@/types/ai";
 import { AIError } from "./errors";
 import { extractJSON } from "./json";
 
@@ -67,8 +73,14 @@ export class OpenAIProvider implements AIProvider {
   }
 
   async generateJSON<T extends z.ZodType>(params: GenerateJSONParams<T>): Promise<z.infer<T>> {
+    return (await this.generateStructured(params)).data;
+  }
+
+  async generateStructured<T extends z.ZodType>(
+    params: GenerateJSONParams<T>,
+  ): Promise<StructuredResult<z.infer<T>>> {
     const { name, schema, signal } = params;
-    const jsonSchema = toProviderSchema(schema);
+    const jsonSchema = params.jsonSchema ?? toProviderSchema(schema);
     let mode = downgradedModes.get(this.modeKey) ?? this.config.structuredOutput;
 
     for (;;) {
@@ -95,7 +107,7 @@ export class OpenAIProvider implements AIProvider {
     { name, system, user, schema, signal }: GenerateJSONParams<T>,
     jsonSchema: Record<string, unknown>,
     mode: StructuredOutputMode,
-  ): Promise<z.infer<T>> {
+  ): Promise<StructuredResult<z.infer<T>>> {
     const schemaInstruction =
       mode === "json_schema"
         ? "Respond only with JSON that conforms to the provided schema."
@@ -117,17 +129,21 @@ export class OpenAIProvider implements AIProvider {
           : undefined;
 
     // One repair round-trip: show the model its output and the validation errors.
+    let lastRaw = "";
+    let lastIssues = "";
     for (let attempt = 0; attempt < 2; attempt++) {
       const raw = await this.complete(messages, responseFormat, signal);
+      lastRaw = raw;
       let issues: string;
       try {
         const parsed = schema.safeParse(extractJSON(raw));
-        if (parsed.success) return parsed.data;
+        if (parsed.success) return { data: parsed.data, raw };
         issues = z.prettifyError(parsed.error);
       } catch (error) {
         issues = error instanceof Error ? error.message : "Output was not valid JSON.";
       }
 
+      lastIssues = issues;
       console.warn(`[ai:${this.id}] ${name} response failed validation (attempt ${attempt + 1}).`);
       messages.push(
         { role: "assistant", content: raw },
@@ -141,6 +157,7 @@ export class OpenAIProvider implements AIProvider {
     throw new AIError(
       "INVALID_RESPONSE",
       "The AI model returned a response in an unexpected format. Please try again or use a more capable model.",
+      { rawResponse: lastRaw, details: lastIssues.slice(0, 2000) },
     );
   }
 

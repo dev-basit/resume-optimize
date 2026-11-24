@@ -1,0 +1,15 @@
+import { handle, json } from "@/lib/http";
+import { deleteProcessing, getProcessing } from "@/services/processing/ProcessingService";
+
+type Ctx = RouteContext<"/api/processing/[id]">;
+
+export const GET = handle("api/processing/[id]", async (_req: Request, ctx: Ctx) => {
+  const { id } = await ctx.params;
+  return json({ run: getProcessing(id) });
+});
+
+export const DELETE = handle("api/processing/[id]", async (_req: Request, ctx: Ctx) => {
+  const { id } = await ctx.params;
+  deleteProcessing(id);
+  return new Response(null, { status: 204 });
+});

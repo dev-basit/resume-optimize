@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { MAX_JD_CHARS } from "@/lib/validation";
 import { Card, buttonStyles, cx, textareaStyles } from "./ui";
 
@@ -7,15 +8,24 @@ export function JobDescriptionInput({
   value,
   onChange,
   disabled,
+  step = 2,
+  heightClass = "h-[26rem]",
+  title = "Job description",
+  leading,
 }: {
   value: string;
   onChange: (value: string) => void;
   disabled?: boolean;
+  step?: number;
+  heightClass?: string;
+  title?: string;
+  /** Extra fields rendered above the description (e.g. job title). */
+  leading?: ReactNode;
 }) {
   return (
     <Card
-      step={2}
-      title="Job description"
+      step={step}
+      title={title}
       description="Paste the complete posting: title, company, responsibilities, requirements, and nice-to-haves."
       actions={
         value ? (
@@ -25,8 +35,15 @@ export function JobDescriptionInput({
         ) : null
       }
     >
+      {leading}
+      {leading ? (
+        <label htmlFor="job-description" className="mb-1.5 block text-sm font-medium text-zinc-800 dark:text-zinc-200">
+          Job description
+        </label>
+      ) : null}
       <textarea
-        className={cx(textareaStyles, "h-[26rem]")}
+        id="job-description"
+        className={cx(textareaStyles, heightClass)}
         value={value}
         maxLength={MAX_JD_CHARS}
         onChange={(e) => onChange(e.target.value)}

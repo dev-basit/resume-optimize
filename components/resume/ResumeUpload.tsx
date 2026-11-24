@@ -23,12 +23,18 @@ export function ResumeUpload({
   file,
   onFileChange,
   disabled,
+  step = 1,
+  title = "Base resume",
+  description = "Your real experience. It is the single source of truth for every generated document.",
 }: {
   text: string;
   onTextChange: (text: string) => void;
   file: UploadedFileInfo | null;
   onFileChange: (file: UploadedFileInfo | null) => void;
   disabled?: boolean;
+  step?: number;
+  title?: string;
+  description?: string;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [mode, setMode] = useState<Mode>("upload");
@@ -80,9 +86,9 @@ export function ResumeUpload({
 
   return (
     <Card
-      step={1}
-      title="Base resume"
-      description="Your real experience. It is the single source of truth for every generated document."
+      step={step}
+      title={title}
+      description={description}
       actions={
         <div className="flex shrink-0 rounded-lg bg-zinc-100 p-0.5 text-xs font-medium dark:bg-zinc-800" role="tablist">
           {(["upload", "paste"] as const).map((m) => (

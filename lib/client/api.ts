@@ -11,16 +11,19 @@ export class ClientApiError extends Error {
     readonly code: string,
     message: string,
     readonly stage?: StageId,
+    readonly fields?: Record<string, string>,
   ) {
     super(message);
     this.name = "ClientApiError";
   }
 }
 
-async function readError(response: Response): Promise<ClientApiError> {
+export async function readError(response: Response): Promise<ClientApiError> {
   try {
     const body = (await response.json()) as ApiErrorBody;
-    if (body?.error?.message) return new ClientApiError(body.error.code, body.error.message);
+    if (body?.error?.message) {
+      return new ClientApiError(body.error.code, body.error.message, undefined, body.error.fields);
+    }
   } catch {
     // non-JSON error body
   }

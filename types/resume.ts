@@ -96,5 +96,29 @@ export interface ParseResumeResponse {
 }
 
 export interface ApiErrorBody {
-  error: { code: string; message: string };
+  error: { code: string; message: string; fields?: Record<string, string> };
+}
+
+/** A stored base resume (one per specialization/profile). */
+export interface BaseResume {
+  id: string;
+  name: string;
+  /** Free-form stack/category label, e.g. what the classification step matches against. */
+  stack: string;
+  sourceType: "pdf" | "docx" | "txt" | "paste";
+  sourceFileName: string;
+  /** Extracted (parsed) resume text: the source of truth for this resume. */
+  content: string;
+  active: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BaseResumeInput {
+  name: string;
+  stack: string;
+  sourceType: BaseResume["sourceType"];
+  sourceFileName: string;
+  content: string;
+  active: boolean;
 }

@@ -20,7 +20,19 @@ export interface GenerateJSONParams<T extends z.ZodType> {
   system: string;
   user: string;
   schema: T;
+  /**
+   * JSON Schema to send to the model. Defaults to one derived from `schema`;
+   * pass the user's own schema to send it verbatim.
+   */
+  jsonSchema?: Record<string, unknown>;
   signal?: AbortSignal;
+}
+
+export interface StructuredResult<T> {
+  /** Validated, parsed output. */
+  data: T;
+  /** Exact text the model returned (for audit/debugging). */
+  raw: string;
 }
 
 export interface GenerateTextParams {
@@ -37,5 +49,7 @@ export interface AIProvider {
   readonly id: string;
   readonly model: string;
   generateJSON<T extends z.ZodType>(params: GenerateJSONParams<T>): Promise<z.infer<T>>;
+  /** Like generateJSON, but also returns the raw model text. */
+  generateStructured<T extends z.ZodType>(params: GenerateJSONParams<T>): Promise<StructuredResult<z.infer<T>>>;
   generateText(params: GenerateTextParams): Promise<string>;
 }

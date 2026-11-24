@@ -28,7 +28,37 @@ The app starts without any keys. Generation then returns a clear configuration e
 
 To add a provider (Anthropic, Gemini, …): implement `AIProvider` (`types/ai.ts`), add its config in `lib/env.ts`, and register it in `services/ai/AIService.ts`. The resume logic doesn't change.
 
-## How it works
+## Application structure
+
+The app has a sidebar with two modules:
+
+- **Resumes**
+  - **Processing** (`/resumes`): paste a job description and click **Start Processing**. Registered steps run in order on the server; progress, results, raw AI responses, inputs and the prompt version used are saved per run and can be revisited from *Recent runs*. A failed run keeps earlier results and can be retried from the failed step.
+  - **Base Resumes** (`/resumes/library`): multiple independent base resumes (name, stack label, extracted content, active flag). Active resumes are passed to the classification step.
+  - **Quick Generate** (`/resumes/quick-generate`): the original one-click optimizer described below, unchanged.
+- **Prompts** (`/prompts`): create, edit, view, delete and enable or disable the AI prompts. Each prompt belongs to one processing step and only one prompt per step can be enabled. Nothing is seeded; processing won't start until every step has an enabled prompt.
+
+### Processing pipeline
+
+| Step | Id | Prompt variables |
+| --- | --- | --- |
+| 1. Tools and Frameworks Extraction | `tools_extraction` | `{{JOB_TITLE}}`, `{{JOB_DESCRIPTION}}` |
+| 2. Resume / Stack Classification | `stack_classification` | `{{JOB_TITLE}}`, `{{JOB_DESCRIPTION}}`, `{{TOOLS_EXTRACTION}}` (Step 1 output), `{{AVAILABLE_RESUMES}}` (active resumes: id, name, stack) |
+
+- **Variables:** prompts reference variables as `{{NAME}}` (case-insensitive). Job title and description are entered on the Processing screen for each run. Variables a prompt doesn't reference are appended to the request automatically. Unknown placeholders are rejected when you save.
+- **Chaining steps:** `{{TOOLS_EXTRACTION}}` is replaced with Step 1's validated output exactly as returned (e.g. `{"job_extracted_tools": [{"name": "Python", "score": 98}, …]}`), so its shape is whatever Step 1's expected output defines. The Step 2 editor shows that shape under "What {{TOOLS_EXTRACTION}} contains".
+- **Output contracts (enforced in code):** Step 1 must return `{"job_extracted_tools": [{"name", "score"}]}` (an empty list is valid). Step 2 must return `resume_stack` (`[{"name", "score"}]`), `engineering_domain`, `role_specialization`, `frameworks` (stack name → technologies) and optionally `experience_years`. These are checked on top of the prompt's own expected output, extra fields are kept, and the complete JSON is stored as returned. The prompt editor shows each step's required fields.
+- **Saved per job (processing run):** Step 1 → `job_extracted_tools` (name, integer score). Step 2 → `job_resume_stacks` (stack name, integer score, linked to the base resume whose *stack label* matches, compared case- and punctuation-insensitively, e.g. "Python Developer" = `python_developer`) and `processing_runs.experience_years` (integer; text like "5+ years" → 5; missing → 0). Each step's records are written in the same transaction that marks it completed and are replaced on re-run, so there are no duplicates or partial results; a failed step never touches another step's results.
+- **Expected output:** either a **JSON Schema** (sent to the model and used for validation) or an **example JSON** (its structure is enforced). Invalid responses get one automatic correction attempt; after that the step fails with the validation details.
+- **Adding a step:** create a `StepDefinition` in `services/processing/steps/` and register it in `services/processing/registry.ts`. The pipeline, UI and prompt editor pick it up automatically.
+
+Code: `services/processing/` (registry, pipeline, repository, steps), `services/prompts/PromptService.ts`, `services/resumes/ResumeService.ts`, `lib/database/` (SQLite connection + migrations), `lib/outputSchema.ts`, `lib/promptTemplate.ts`.
+
+### Data
+
+Prompts, resumes and processing runs are stored in SQLite via Node's built-in `node:sqlite` (Node ≥ 22.13), at `DATABASE_PATH` (default `./data/app.db`, git-ignored). Migrations run automatically. **On hosts with an ephemeral disk (e.g. free tiers that sleep), attach a persistent disk and point `DATABASE_PATH` at it, or data is lost on restart.** API keys are never stored.
+
+## How it works (Quick Generate)
 
 `POST /api/resume/generate` streams real workflow stages as NDJSON:
 
@@ -53,7 +83,10 @@ Company names, job titles, dates, education, and certifications are copied from 
 app/api/resume/parse      upload → text extraction (PDF/DOCX/TXT)
 app/api/resume/generate   streaming optimization workflow
 app/api/documents/[id]    PDF / ZIP downloads (random UUID, expiring)
-app/api/health            liveness check (request-time, no-store): {status, ai, uptimeSeconds, timestamp}
+app/api/health            liveness check (request-time, no-store): {status, ai, database, uptimeSeconds, timestamp}
+app/api/prompts           prompt CRUD (+ PATCH enable/disable) and step readiness
+app/api/resumes           base resume CRUD
+app/api/processing        start/list runs, get/delete a run, retry a failed run
 components/resume/        UI
 lib/prompts/              all prompts, separate from logic
 lib/schemas.ts            zod schemas for every AI response

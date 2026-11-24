@@ -1,0 +1,129 @@
+import "server-only";
+import { createHash } from "node:crypto";
+import { ConfigError, getProviderConfig } from "@/lib/env";
+import { AppError } from "@/lib/errors";
+import { MAX_JD_CHARS, MIN_JD_CHARS, normalizeText } from "@/lib/validation";
+import { getStepReadiness } from "@/services/prompts/PromptService";
+import type { ProcessingRun, ProcessingRunSummary } from "@/types/processing";
+import { isPipelineRunning } from "./ProcessingPipeline";
+import * as repo from "./ProcessingRepository";
+import { listSteps } from "./registry";
+
+/**
+ * Orchestration entry points used by the API. Execution itself happens in
+ * ProcessingPipeline; callers schedule it after responding (see the routes).
+ */
+
+/** Everything that must be in place before processing can start. */
+export function checkPreconditions(): string[] {
+  const problems: string[] = [];
+  for (const step of getStepReadiness()) {
+    const definition = listSteps().find((s) => s.id === step.id);
+    if (definition?.requiresPrompt && !step.ready && step.problem) problems.push(step.problem);
+  }
+  try {
+    getProviderConfig();
+  } catch (error) {
+    if (!(error instanceof ConfigError)) throw error;
+    problems.push(`AI provider is not configured: ${error.message}`);
+  }
+  return problems;
+}
+
+function assertReady() {
+  const problems = checkPreconditions();
+  if (problems.length) {
+    throw new AppError("PRECONDITION_FAILED", problems.join(" "), 422, { preconditions: problems.join("\n") });
+  }
+}
+
+function validateJobDescription(raw: unknown): string {
+  const text = typeof raw === "string" ? normalizeText(raw) : "";
+  if (!text) throw new AppError("VALIDATION_ERROR", "Paste the job description to process.", 400);
+  if (text.length < MIN_JD_CHARS) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      `The job description looks incomplete (minimum ${MIN_JD_CHARS} characters). Paste the full posting.`,
+      400,
+    );
+  }
+  if (text.length > MAX_JD_CHARS) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      `The job description is too long (maximum ${MAX_JD_CHARS.toLocaleString("en-US")} characters).`,
+      400,
+    );
+  }
+  return text;
+}
+
+const MAX_JOB_TITLE_CHARS = 200;
+
+function validateJobTitle(raw: unknown): string {
+  const title = typeof raw === "string" ? raw.replace(/\s+/g, " ").trim() : "";
+  if (!title) throw new AppError("VALIDATION_ERROR", "Enter the job title.", 400, { jobTitle: "Enter the job title." });
+  if (title.length > MAX_JOB_TITLE_CHARS) {
+    const message = `The job title is too long (maximum ${MAX_JOB_TITLE_CHARS} characters).`;
+    throw new AppError("VALIDATION_ERROR", message, 400, { jobTitle: message });
+  }
+  return title;
+}
+
+/** Create a processing run. The caller schedules runPipeline(id). */
+export function startProcessing(input: { jobTitle?: unknown; jobDescription?: unknown }): ProcessingRun {
+  const jobTitle = validateJobTitle(input.jobTitle);
+  const jobDescription = validateJobDescription(input.jobDescription);
+  assertReady();
+  repo.recoverStaleRuns();
+
+  // Same title + description already processing => duplicate request.
+  const hash = createHash("sha256").update(`${jobTitle}\n${jobDescription}`).digest("hex");
+  const created = repo.createRun(
+    jobTitle,
+    jobDescription,
+    hash,
+    listSteps().map((s) => ({ id: s.id, order: s.order })),
+  );
+  if (created.duplicateOf) {
+    throw new AppError(
+      "DUPLICATE_PROCESSING",
+      "This job is already being processed. Its progress is shown below.",
+      409,
+      { processingId: created.duplicateOf },
+    );
+  }
+  return repo.getRun(created.id as string);
+}
+
+/** Re-run a failed run from its first unfinished step, keeping completed results. */
+export function retryProcessing(id: string): ProcessingRun {
+  const run = repo.getRun(id);
+  if (run.status === "completed") {
+    throw new AppError("INVALID_STATE", "This run already completed successfully.", 409);
+  }
+  if (run.status === "running" || isPipelineRunning(id)) {
+    throw new AppError("DUPLICATE_PROCESSING", "This run is already processing.", 409, { processingId: id });
+  }
+  assertReady();
+  repo.ensureStepRows(id, listSteps().map((s) => ({ id: s.id, order: s.order })));
+  repo.resetUnfinishedSteps(id);
+  repo.markRunRunning(id, null);
+  return repo.getRun(id);
+}
+
+export function getProcessing(id: string): ProcessingRun {
+  repo.recoverStaleRuns();
+  return repo.getRun(id);
+}
+
+export function listProcessing(limit?: number): ProcessingRunSummary[] {
+  repo.recoverStaleRuns();
+  return repo.listRuns(limit);
+}
+
+export function deleteProcessing(id: string): void {
+  if (isPipelineRunning(id)) {
+    throw new AppError("INVALID_STATE", "A run cannot be deleted while it is processing.", 409);
+  }
+  repo.deleteRun(id);
+}

@@ -1,4 +1,5 @@
 import { connection } from "next/server";
+import { getDb } from "@/lib/database/db";
 import { ConfigError, getProviderConfig } from "@/lib/env";
 
 /**
@@ -17,10 +18,19 @@ export async function GET() {
     ai = "not_configured";
   }
 
+  let database: "ok" | "error" = "ok";
+  try {
+    getDb().prepare("SELECT 1").get();
+  } catch (error) {
+    database = "error";
+    console.error("[health] database check failed:", error instanceof Error ? error.message : error);
+  }
+
   return Response.json(
     {
       status: "ok",
       ai,
+      database,
       uptimeSeconds: Math.round(process.uptime()),
       timestamp: new Date().toISOString(),
     },
