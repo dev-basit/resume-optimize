@@ -30,3 +30,29 @@ body {
 .paper {
   font-family: Calibri, Carlito, "Segoe UI", Arial, Helvetica, sans-serif;
 }
+
+/*
+ * Interactive elements show a pointer (Tailwind v4 resets buttons to the
+ * default cursor). Disabled controls show "not-allowed".
+ */
+@layer base {
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  [role="switch"]:not(:disabled),
+  [role="tab"]:not(:disabled),
+  summary,
+  select:not(:disabled),
+  label:has(> input[type="radio"]:not(:disabled)),
+  label:has(> input[type="checkbox"]:not(:disabled)),
+  input[type="file"]:not(:disabled),
+  input[type="checkbox"]:not(:disabled),
+  input[type="radio"]:not(:disabled) {
+    cursor: pointer;
+  }
+
+  button:disabled,
+  select:disabled,
+  [aria-disabled="true"] {
+    cursor: not-allowed;
+  }
+}

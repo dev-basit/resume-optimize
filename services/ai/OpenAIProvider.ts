@@ -224,9 +224,17 @@ export class OpenAIProvider implements AIProvider {
       );
     }
     if (error instanceof RateLimitError) {
+      // OpenAI uses 429 for two different problems; the error type tells them apart.
+      if (error.type === "insufficient_quota" || error.code === "insufficient_quota" || error.code === "credit_balance_exhausted") {
+        return new AIError(
+          "QUOTA_EXCEEDED",
+          `${label} reports no remaining credits or quota for the organization/project that owns this API key. Add credits in the OpenAI billing settings for that organization, raise its usage limit, or use an API key from an organization that has credits.`,
+          { cause: error },
+        );
+      }
       return new AIError(
         "RATE_LIMIT",
-        `${label} rate limit or quota reached. Wait a moment and try again, or check your plan's usage limits.`,
+        `${label} rate limit reached for model "${this.model}" (too many requests or tokens per minute). Wait a moment and try again.`,
         { cause: error },
       );
     }

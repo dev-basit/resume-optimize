@@ -4,6 +4,7 @@ export type AIErrorCode =
   | "CONFIG"
   | "AUTH"
   | "RATE_LIMIT"
+  | "QUOTA_EXCEEDED"
   | "TIMEOUT"
   | "PROVIDER"
   | "INVALID_RESPONSE"

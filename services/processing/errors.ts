@@ -21,11 +21,11 @@ export function describeStepFailure(error: unknown, stepId: string): StepFailure
   const inner = error instanceof StepExecutionError ? error.original : error;
 
   if (inner instanceof AIError) {
-    const cause = inner.cause as { status?: number; name?: string } | undefined;
+    const cause = inner.cause as { status?: number; name?: string; code?: string | null } | undefined;
     console.error(
       `[processing] step=${stepId} ai_error=${inner.code}${cause?.status ? ` upstream=${cause.status}` : ""}${
-        cause?.name ? ` cause=${cause.name}` : ""
-      }`,
+        cause?.code ? ` upstream_code=${cause.code}` : ""
+      }${cause?.name ? ` cause=${cause.name}` : ""}`,
     );
     if (inner.code === "INVALID_RESPONSE" && inner.details) {
       return {

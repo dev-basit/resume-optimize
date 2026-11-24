@@ -5,6 +5,7 @@ import { PageHeader } from "@/components/layout/Sidebar";
 import { ResumeUpload, type UploadedFileInfo } from "@/components/resume/ResumeUpload";
 import { Alert, Chip, FieldError, Spinner, Toggle, buttonStyles, inputStyles, labelStyles } from "@/components/resume/ui";
 import { Modal } from "@/components/ui/Modal";
+import { ResumeCardsSkeleton } from "@/components/ui/Skeleton";
 import { ClientApiError } from "@/lib/client/api";
 import { errorMessage, request } from "@/lib/client/request";
 import { fileKindFromName } from "@/lib/validation";
@@ -91,7 +92,7 @@ export function ResumeLibrary() {
       {error ? <div className="mb-4"><Alert>{error}</Alert></div> : null}
 
       {loading ? (
-        <div className="flex items-center gap-2 text-sm text-zinc-500"><Spinner /> Loading resumes…</div>
+        <ResumeCardsSkeleton />
       ) : resumes.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-zinc-300 bg-white px-6 py-12 text-center dark:border-zinc-700 dark:bg-zinc-900">
           <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100">No base resumes yet</p>

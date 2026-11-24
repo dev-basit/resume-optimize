@@ -16,6 +16,8 @@ export function JobDescriptionInput({
   className,
   onClear,
   canClear,
+  clearLabel = "Clear",
+  clearVariant = "ghost",
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -32,6 +34,10 @@ export function JobDescriptionInput({
   onClear?: () => void;
   /** Whether Clear is shown. Defaults to "the description is not empty". */
   canClear?: boolean;
+  /** Label for the clear/reset button. */
+  clearLabel?: ReactNode;
+  /** Button style for the clear/reset button. */
+  clearVariant?: "ghost" | "secondary";
 }) {
   return (
     <Card
@@ -41,8 +47,8 @@ export function JobDescriptionInput({
       description="Paste the complete posting: title, company, responsibilities, requirements, and nice-to-haves."
       actions={
         (canClear ?? Boolean(value)) ? (
-          <button type="button" className={buttonStyles.ghost} onClick={onClear ?? (() => onChange(""))} disabled={disabled}>
-            Clear
+          <button type="button" className={buttonStyles[clearVariant]} onClick={onClear ?? (() => onChange(""))} disabled={disabled}>
+            {clearLabel}
           </button>
         ) : null
       }

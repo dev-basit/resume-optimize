@@ -2,28 +2,35 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState, type ReactNode } from "react";
+import { useState, useSyncExternalStore, type ReactNode } from "react";
 import { cx } from "@/components/resume/ui";
 
 interface NavItem {
   href: string;
   label: string;
   icon: ReactNode;
-  children?: { href: string; label: string }[];
+  /** Only highlight on this exact path (e.g. /resumes shouldn't match /resumes/library). */
+  exact?: boolean;
 }
 
 const NAV: NavItem[] = [
   {
     href: "/resumes",
-    label: "Resumes",
+    label: "Processing",
+    exact: true,
+    icon: <path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M4 12h10M4 18h7m9-4-4 4-2-2" />,
+  },
+  {
+    href: "/resumes/library",
+    label: "Base Resumes",
     icon: (
       <path strokeLinecap="round" strokeLinejoin="round" d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Zm0 0v5h5M9 13h6M9 17h4" />
     ),
-    children: [
-      { href: "/resumes", label: "Processing" },
-      { href: "/resumes/library", label: "Base Resumes" },
-      { href: "/resumes/quick-generate", label: "Quick Generate" },
-    ],
+  },
+  {
+    href: "/resumes/quick-generate",
+    label: "Quick Generate",
+    icon: <path strokeLinecap="round" strokeLinejoin="round" d="M13 3 4 14h7l-1 7 9-11h-7l1-7Z" />,
   },
   {
     href: "/prompts",
@@ -34,88 +41,149 @@ const NAV: NavItem[] = [
   },
 ];
 
+const COLLAPSED_KEY = "sidebar:collapsed";
+const COLLAPSED_EVENT = "sidebar:collapsed-change";
+
+function subscribeCollapsed(onChange: () => void) {
+  window.addEventListener("storage", onChange);
+  window.addEventListener(COLLAPSED_EVENT, onChange);
+  return () => {
+    window.removeEventListener("storage", onChange);
+    window.removeEventListener(COLLAPSED_EVENT, onChange);
+  };
+}
+
+/** Collapsed by default (first visit); a saved choice wins. */
+function readCollapsed(): boolean {
+  try {
+    return localStorage.getItem(COLLAPSED_KEY) !== "0";
+  } catch {
+    return true;
+  }
+}
+
+function writeCollapsed(collapsed: boolean) {
+  try {
+    localStorage.setItem(COLLAPSED_KEY, collapsed ? "1" : "0");
+  } catch {
+    // storage unavailable: preference won't persist
+  }
+  window.dispatchEvent(new Event(COLLAPSED_EVENT));
+}
+
+/** While collapsed, labels are hidden and fade in when the sidebar is hovered or focused. */
+const COLLAPSED_LABEL =
+  "opacity-0 transition-opacity duration-150 group-hover/sidebar:opacity-100 group-has-[:focus-visible]/sidebar:opacity-100";
+
 function isActive(pathname: string, href: string, exact: boolean) {
   return exact ? pathname === href : pathname === href || pathname.startsWith(`${href}/`);
 }
 
-function NavLinks({ pathname, onNavigate }: { pathname: string; onNavigate?: () => void }) {
+function NavLinks({
+  pathname,
+  onNavigate,
+  collapsed = false,
+}: {
+  pathname: string;
+  onNavigate?: () => void;
+  collapsed?: boolean;
+}) {
   return (
     <nav aria-label="Main" className="space-y-1">
       {NAV.map((item) => {
-        const active = isActive(pathname, item.href, false);
+        const active = isActive(pathname, item.href, Boolean(item.exact));
         return (
-          <div key={item.href}>
-            <Link
-              href={item.href}
-              onClick={onNavigate}
-              aria-current={active && !item.children ? "page" : undefined}
-              className={cx(
-                "flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition",
-                active
-                  ? "bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-200"
-                  : "text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100",
-              )}
-            >
-              <svg className="size-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden>
-                {item.icon}
-              </svg>
-              {item.label}
-            </Link>
-            {item.children && active ? (
-              <div className="mt-1 ml-[1.375rem] space-y-0.5 border-l border-zinc-200 pl-3 dark:border-zinc-800">
-                {item.children.map((child) => {
-                  const childActive = isActive(pathname, child.href, true);
-                  return (
-                    <Link
-                      key={child.href}
-                      href={child.href}
-                      onClick={onNavigate}
-                      aria-current={childActive ? "page" : undefined}
-                      className={cx(
-                        "block rounded-lg px-2.5 py-1.5 text-sm transition",
-                        childActive
-                          ? "font-medium text-indigo-700 dark:text-indigo-300"
-                          : "text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100",
-                      )}
-                    >
-                      {child.label}
-                    </Link>
-                  );
-                })}
-              </div>
-            ) : null}
-          </div>
+          <Link
+            key={item.href}
+            href={item.href}
+            onClick={onNavigate}
+            aria-current={active ? "page" : undefined}
+            className={cx(
+              "flex items-center gap-3 whitespace-nowrap rounded-xl px-3 py-2 text-sm font-medium transition",
+              active
+                ? "bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-200"
+                : "text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100",
+            )}
+          >
+            <svg className="size-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden>
+              {item.icon}
+            </svg>
+            <span className={collapsed ? COLLAPSED_LABEL : undefined}>{item.label}</span>
+          </Link>
         );
       })}
     </nav>
   );
 }
 
-function Brand() {
+function Brand({ collapsed = false }: { collapsed?: boolean }) {
   return (
-    <Link href="/resumes" className="flex items-center gap-2.5">
-      <span className="flex size-8 items-center justify-center rounded-lg bg-indigo-600 text-white">
+    <Link href="/resumes" className="flex items-center gap-2.5 whitespace-nowrap">
+      <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-indigo-600 text-white">
         <svg className="size-4.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden>
           <path strokeLinecap="round" strokeLinejoin="round" d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Zm0 0v5h5M9 13h6M9 17h4" />
         </svg>
       </span>
-      <span className="text-sm font-semibold tracking-tight text-zinc-900 dark:text-zinc-50">Resume Optimizer</span>
+      <span className={cx("text-sm font-semibold tracking-tight text-zinc-900 dark:text-zinc-50", collapsed && COLLAPSED_LABEL)}>
+        Resume Optimizer
+      </span>
     </Link>
   );
 }
 
-/** Persistent sidebar on large screens; a top bar with a slide-over menu on small screens. */
+/**
+ * Large screens: a persistent sidebar that can be collapsed to icons (the choice
+ * is remembered). While collapsed it expands over the page on hover or keyboard
+ * focus and collapses again when the pointer leaves.
+ * Small screens: a top bar with a slide-over menu.
+ */
 export function Sidebar() {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
+  const collapsed = useSyncExternalStore(subscribeCollapsed, readCollapsed, () => true);
 
   return (
     <>
-      <aside className="sticky top-0 hidden h-screen w-56 shrink-0 flex-col border-r border-zinc-200 bg-white px-3 py-4 lg:flex dark:border-zinc-800 dark:bg-zinc-950">
-        <div className="px-2 pb-5">
-          <Brand />
+      {/* Reserves the sidebar's width in the layout; the panel inside can grow over the page. */}
+      <aside
+        data-sidebar={collapsed ? "collapsed" : "expanded"}
+        className={cx(
+          "sticky top-0 z-30 hidden h-screen shrink-0 transition-[width] duration-200 lg:block",
+          collapsed ? "w-16" : "w-56",
+        )}
+      >
+        <div
+          className={cx(
+            "group/sidebar absolute inset-y-0 left-0 flex flex-col overflow-hidden border-r border-zinc-200 bg-white px-2 py-4 transition-[width,box-shadow] duration-200 dark:border-zinc-800 dark:bg-zinc-950",
+            // Expand on hover, or on keyboard focus (not mouse clicks, so it collapses when the pointer leaves).
+            collapsed ? "w-16 hover:w-56 hover:shadow-xl has-[:focus-visible]:w-56 has-[:focus-visible]:shadow-xl" : "w-56",
+          )}
+        >
+          <div className="px-2 pb-5">
+            <Brand collapsed={collapsed} />
+          </div>
+          <NavLinks pathname={pathname} collapsed={collapsed} />
+
+          <button
+            type="button"
+            onClick={() => writeCollapsed(!collapsed)}
+            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            className="mt-auto flex items-center gap-3 whitespace-nowrap rounded-xl px-3 py-2 text-sm font-medium text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+          >
+            <svg
+              className={cx("size-5 shrink-0 transition-transform", collapsed && "rotate-180")}
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.7"
+              aria-hidden
+            >
+              <path strokeLinecap="round" strokeLinejoin="round" d="M4 4v16M15 7l-5 5 5 5M10 12h10" />
+            </svg>
+            <span className={collapsed ? COLLAPSED_LABEL : undefined}>{collapsed ? "Expand sidebar" : "Collapse sidebar"}</span>
+          </button>
         </div>
-        <NavLinks pathname={pathname} />
       </aside>
 
       <div className="sticky top-0 z-30 flex items-center justify-between border-b border-zinc-200 bg-white/90 px-4 py-3 backdrop-blur lg:hidden dark:border-zinc-800 dark:bg-zinc-950/90">

@@ -8,6 +8,13 @@ import { ClientApiError } from "@/lib/client/api";
 import { errorMessage, request } from "@/lib/client/request";
 import { MIN_JD_CHARS } from "@/lib/validation";
 import type { ProcessingRun, ProcessingRunSummary, StepReadiness } from "@/types/processing";
+import { JobResultsPanel, hasJobResults } from "./JobResultsPanel";
+import {
+  JobResultsSkeleton,
+  ProcessingWorkspaceSkeleton,
+  RunListSkeleton,
+  WorkflowSkeleton,
+} from "@/components/ui/Skeleton";
 import { ProcessingWorkflow } from "./ProcessingWorkflow";
 
 const DRAFT_KEY = "processing:jd-draft";
@@ -46,7 +53,7 @@ export function ProcessingWorkspace() {
       {isClient ? (
         <Workspace />
       ) : (
-        <div className="flex items-center gap-2 text-sm text-zinc-500"><Spinner /> Loading…</div>
+        <ProcessingWorkspaceSkeleton />
       )}
     </div>
   );
@@ -66,7 +73,6 @@ function Workspace() {
   const [currentRunId, setCurrentRunId] = useState<string | null>(() => storageGet(CURRENT_RUN_KEY) || null);
   const [run, setRun] = useState<ProcessingRun | null>(null);
   const [runs, setRuns] = useState<ProcessingRunSummary[]>([]);
-  const [steps, setSteps] = useState<StepReadiness[]>([]);
   const [problems, setProblems] = useState<string[]>([]);
   const [overviewLoaded, setOverviewLoaded] = useState(false);
   const [starting, setStarting] = useState(false);
@@ -87,7 +93,6 @@ function Workspace() {
     try {
       const data = await request<{ runs: ProcessingRunSummary[]; steps: StepReadiness[]; problems: string[] }>("/api/processing");
       setRuns(data.runs);
-      setSteps(data.steps);
       setProblems(data.problems);
     } catch (err) {
       setError(errorMessage(err, "Processing status could not be loaded."));
@@ -139,6 +144,19 @@ function Workspace() {
     setJobTitle(value);
     setTitleError(null);
     storageSet(TITLE_DRAFT_KEY, value);
+  }
+
+  /**
+   * Start fresh: clear the job title and description, the selected run's
+   * progress and results, and any messages. Recent runs (history) are kept and
+   * any run can be reopened from there.
+   */
+  function resetWorkspace() {
+    updateTitle("");
+    updateDraft("");
+    setValidation(null);
+    setError(null);
+    selectRun(null);
   }
 
   function updateDraft(value: string) {
@@ -233,7 +251,7 @@ function Workspace() {
     ) : null;
 
   return (
-    <div className="grid gap-6 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] lg:gap-4 xl:grid-cols-[minmax(0,26rem)_minmax(0,1fr)]">
+    <div className="grid gap-6 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] lg:gap-4 xl:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] 2xl:grid-cols-[minmax(0,26rem)_minmax(0,1fr)]">
       {/* Left: inputs, start, history */}
       <div className="flex min-w-0 flex-col gap-4 [scrollbar-width:thin] lg:min-h-0 lg:gap-3 lg:overflow-y-auto">
         <JobDescriptionInput
@@ -244,25 +262,22 @@ function Workspace() {
           className="flex flex-col lg:flex-[1_0_auto] lg:p-4 lg:[&>header]:mb-3"
           heightClass="h-72 lg:h-auto lg:min-h-[6rem] lg:flex-1"
           title="Job information"
-          canClear={Boolean(jobTitle || jobDescription)}
-          onClear={() => {
-            updateTitle("");
-            updateDraft("");
-          }}
+          canClear
+          clearVariant="secondary"
+          clearLabel={
+            <>
+              <svg className="size-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden>
+                <path d="M10.75 4.75a.75.75 0 0 0-1.5 0v4.5h-4.5a.75.75 0 0 0 0 1.5h4.5v4.5a.75.75 0 0 0 1.5 0v-4.5h4.5a.75.75 0 0 0 0-1.5h-4.5v-4.5Z" />
+              </svg>
+              New
+            </>
+          }
+          onClear={resetWorkspace}
           footer={
             <div className="mt-3 border-t border-zinc-200 pt-3 dark:border-zinc-800">
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
-                {steps.map((s) => (
-                  <span key={s.id} className="inline-flex items-center gap-1.5 text-zinc-600 dark:text-zinc-400">
-                    <span className={cx("size-2 shrink-0 rounded-full", s.ready ? "bg-emerald-500" : "bg-amber-500")} aria-hidden />
-                    Step {s.order}: {s.name}
-                    <span className="sr-only">{s.ready ? "(ready)" : "(needs a prompt)"}</span>
-                  </span>
-                ))}
-              </div>
-              <div className="mt-2.5 flex gap-2">
+              <div className="flex gap-2">
                 {run && !isProcessing ? (
-                  <button type="button" className={buttonStyles.secondary} onClick={() => selectRun(null)}>
+                  <button type="button" className={buttonStyles.secondary} onClick={resetWorkspace}>
                     Clear results
                   </button>
                 ) : null}
@@ -304,7 +319,9 @@ function Workspace() {
 
         <div className="shrink-0 rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm lg:flex lg:min-h-[8.5rem] lg:shrink lg:flex-col lg:py-3 dark:border-zinc-800 dark:bg-zinc-900">
           <h2 className="mb-2 text-sm font-semibold text-zinc-900 dark:text-zinc-50">Recent runs</h2>
-          {runs.length === 0 ? (
+          {!overviewLoaded ? (
+            <RunListSkeleton />
+          ) : runs.length === 0 ? (
             <p className="text-sm text-zinc-500 dark:text-zinc-400">No processing runs yet.</p>
           ) : (
             <ul className="max-h-56 space-y-0.5 overflow-y-auto [scrollbar-width:thin] lg:max-h-none lg:min-h-0 lg:flex-1">
@@ -345,22 +362,59 @@ function Workspace() {
         </div>
       </div>
 
-      {/* Right: setup status, step progress and results */}
-      <div className="min-w-0 space-y-4 [scrollbar-width:thin] lg:min-h-0 lg:overflow-y-auto lg:pr-1">
-        {setupAlert}
-        {run ? (
-          <ProcessingWorkflow run={run} onRetry={retry} retrying={retrying} />
-        ) : currentRunId ? (
-          <div className="flex items-center gap-2 text-sm text-zinc-500"><Spinner /> Loading processing run…</div>
-        ) : (
-          <div className="hidden h-full min-h-[16rem] flex-col items-center justify-center rounded-2xl border border-dashed border-zinc-300 bg-white/50 px-6 text-center lg:flex dark:border-zinc-700 dark:bg-zinc-900/40">
-            <p className="text-sm font-medium text-zinc-700 dark:text-zinc-300">Step progress and results appear here</p>
-            <p className="mt-1 max-w-sm text-sm text-zinc-500 dark:text-zinc-400">
-              Enter the job title and description, then click Start Processing, or open a run from Recent runs.
-            </p>
-          </div>
-        )}
+      {/* Right: step progress (column 2) and job results (column 3). Below xl they
+          stack in one scrolling column; at xl each column scrolls on its own. */}
+      <div className="min-w-0 [scrollbar-width:thin] lg:min-h-0 lg:overflow-y-auto lg:pr-1 xl:grid xl:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] xl:grid-rows-[minmax(0,1fr)] xl:gap-4 xl:overflow-visible xl:pr-0">
+        {/* Column 2: run header, steps, retry, submitted job information */}
+        <div className="min-w-0 space-y-4 [scrollbar-width:thin] xl:min-h-0 xl:overflow-y-auto xl:pr-1">
+          {setupAlert}
+          {run ? (
+            <div className="rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm sm:p-5 xl:min-h-full dark:border-zinc-800 dark:bg-zinc-900">
+              <ProcessingWorkflow run={run} onRetry={retry} retrying={retrying} showResults={false} />
+            </div>
+          ) : currentRunId ? (
+            <WorkflowSkeleton />
+          ) : (
+            <Placeholder
+              title="Step progress appears here"
+              text="Enter the job title and description, then click Start Processing, or open a run from Recent runs."
+            />
+          )}
+        </div>
+
+        {/* Column 3: saved job results */}
+        <div className="mt-4 min-w-0 [scrollbar-width:thin] xl:mt-0 xl:min-h-0 xl:overflow-y-auto xl:pr-1">
+          {run && hasJobResults(run) ? (
+            <JobResultsPanel run={run} />
+          ) : !run && currentRunId ? (
+            <JobResultsSkeleton />
+          ) : (
+            <Placeholder
+              title="Job results appear here"
+              text={
+                run && (run.status === "running" || run.status === "pending")
+                  ? "Results are shown as soon as each step completes."
+                  : "Required technologies, resume stacks, and experience years for the selected run."
+              }
+              wideOnly
+            />
+          )}
+        </div>
       </div>
+    </div>
+  );
+}
+
+function Placeholder({ title, text, wideOnly }: { title: string; text: string; wideOnly?: boolean }) {
+  return (
+    <div
+      className={cx(
+        "hidden h-full min-h-[16rem] flex-col items-center justify-center rounded-2xl border border-dashed border-zinc-300 bg-white/50 px-6 text-center dark:border-zinc-700 dark:bg-zinc-900/40",
+        wideOnly ? "xl:flex" : "lg:flex",
+      )}
+    >
+      <p className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{title}</p>
+      <p className="mt-1 max-w-sm text-sm text-zinc-500 dark:text-zinc-400">{text}</p>
     </div>
   );
 }

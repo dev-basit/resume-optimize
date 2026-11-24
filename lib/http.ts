@@ -31,11 +31,11 @@ export function toPublicError(error: unknown, context: string): PublicError {
   }
 
   if (inner instanceof AIError) {
-    const cause = inner.cause as { status?: number; name?: string } | undefined;
+    const cause = inner.cause as { status?: number; name?: string; code?: string | null } | undefined;
     console.error(
       `[${context}] AI error code=${inner.code}${stage ? ` stage=${stage}` : ""}${
         cause?.status ? ` upstreamStatus=${cause.status}` : ""
-      }${cause?.name ? ` cause=${cause.name}` : ""}`,
+      }${cause?.code ? ` upstreamCode=${cause.code}` : ""}${cause?.name ? ` cause=${cause.name}` : ""}`,
     );
     return { code: inner.code, message: inner.message, status: inner.status, stage };
   }

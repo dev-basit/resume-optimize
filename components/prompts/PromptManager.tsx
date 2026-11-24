@@ -8,6 +8,7 @@ import { Modal } from "@/components/ui/Modal";
 import { errorMessage, request } from "@/lib/client/request";
 import type { StepReadiness } from "@/types/processing";
 import type { Prompt } from "@/types/prompt";
+import { PromptListSkeleton } from "@/components/ui/Skeleton";
 import { PromptForm } from "./PromptForm";
 
 type Dialog =
@@ -92,7 +93,7 @@ export function PromptManager() {
       {error ? <div className="mb-4"><Alert>{error}</Alert></div> : null}
 
       {loading ? (
-        <div className="flex items-center gap-2 text-sm text-zinc-500"><Spinner /> Loading prompts…</div>
+        <PromptListSkeleton />
       ) : (
         <div className="space-y-5">
           {steps.map((step) => {

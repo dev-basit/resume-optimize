@@ -18,10 +18,13 @@ export function ProcessingWorkflow({
   run,
   onRetry,
   retrying,
+  showResults = true,
 }: {
   run: ProcessingRun;
   onRetry: () => void;
   retrying: boolean;
+  /** Render the Job results panel inline (false when the page shows it in its own column). */
+  showResults?: boolean;
 }) {
   const [showJd, setShowJd] = useState(false);
   const completed = run.steps.filter((s) => s.status === "completed").length;
@@ -75,7 +78,7 @@ export function ProcessingWorkflow({
         ))}
       </ol>
 
-      <JobResultsPanel run={run} />
+      {showResults ? <JobResultsPanel run={run} /> : null}
 
       {run.status === "completed" ? (
         <p className="text-sm text-zinc-500 dark:text-zinc-400">

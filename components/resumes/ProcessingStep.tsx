@@ -35,14 +35,14 @@ export function ProcessingStep({ step, isLast }: { step: StepRun; isLast: boolea
           step.status === "completed" && "border-emerald-500 bg-emerald-500 text-white",
           step.status === "failed" && "border-red-500 bg-red-500 text-white",
           step.status === "running" && "border-indigo-500 bg-white text-indigo-600 dark:bg-zinc-900",
-          (step.status === "pending" || step.status === "skipped") && "border-zinc-300 bg-white text-zinc-500 dark:border-zinc-700 dark:bg-zinc-900",
+          (step.status === "pending" || step.status === "skipped") && "border-zinc-300 bg-white text-zinc-500 dark:border-zinc-700 dark:bg-zinc-950",
         )}
         aria-hidden
       >
         {step.status === "running" ? <Spinner className="size-4" /> : step.status === "completed" ? "✓" : step.status === "failed" ? "!" : step.order}
       </span>
 
-      <div className="rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
+      <div className="rounded-2xl border border-zinc-200 bg-zinc-50 p-4 dark:border-zinc-800 dark:bg-zinc-950/60">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <p className="text-xs font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">Step {step.order}</p>
