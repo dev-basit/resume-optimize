@@ -1,5 +1,5 @@
 import "server-only";
-import { transaction } from "@/lib/database/db";
+import { prisma } from "@/lib/database/prisma";
 import { parseJson } from "@/lib/jsonValue";
 import { getAIProvider } from "@/services/ai/AIService";
 import { getProfileInfoJson } from "@/services/profiles/ProfileService";
@@ -31,7 +31,7 @@ export async function runPipeline(processingId: string): Promise<void> {
     // Persistence failed outside a step (e.g. the database became unavailable).
     console.error(`[processing] run=${processingId} pipeline_error:`, error instanceof Error ? error.message : error);
     try {
-      repo.markRunFailed(processingId, "DB_ERROR", "Processing results could not be saved.");
+      await repo.markRunFailed(processingId, "DB_ERROR", "Processing results could not be saved.");
     } catch {
       // nothing more we can do; recoverStaleRuns() will mark it later
     }
@@ -41,10 +41,10 @@ export async function runPipeline(processingId: string): Promise<void> {
 }
 
 async function execute(processingId: string) {
-  const run = repo.getRun(processingId);
+  const run = await repo.getRun(processingId);
   const ai = getAIProvider();
   // Resolved once per run; updates to the profile JSON apply on the next run/retry.
-  const profileInfo = run.profileId ? parseJson(getProfileInfoJson(run.profileId)) : {};
+  const profileInfo = run.profileId ? parseJson(await getProfileInfoJson(run.profileId)) : {};
   const previousOutputs: Record<string, unknown> = {};
 
   for (const step of listSteps()) {
@@ -54,8 +54,8 @@ async function execute(processingId: string) {
       continue;
     }
 
-    repo.markRunRunning(processingId, step.id);
-    repo.markStepRunning(processingId, step.id);
+    await repo.markRunRunning(processingId, step.id);
+    await repo.markStepRunning(processingId, step.id);
     const startedAt = Date.now();
 
     try {
@@ -70,21 +70,21 @@ async function execute(processingId: string) {
       });
       // Mark completed and save the step's job records atomically: a failure
       // here leaves no partial results and the step is reported as failed.
-      transaction((db) => {
-        repo.markStepCompleted(processingId, step.id, result);
-        step.persist?.(db, processingId, result.output);
+      await prisma.$transaction(async (tx) => {
+        await repo.markStepCompleted(tx, processingId, step.id, result);
+        await step.persist?.(tx, processingId, result.output);
       });
       previousOutputs[step.id] = result.output;
       console.info(`[processing] run=${processingId} step=${step.id} completed in ${Date.now() - startedAt}ms`);
     } catch (error) {
       const failure = describeStepFailure(error, step.id);
       const partial = error instanceof StepExecutionError ? error.partial : {};
-      repo.markStepFailed(processingId, step.id, { ...failure, ...partial });
-      repo.markPendingStepsSkipped(processingId);
-      repo.markRunFailed(processingId, failure.code, `${step.name} failed: ${failure.message}`);
+      await repo.markStepFailed(processingId, step.id, { ...failure, ...partial });
+      await repo.markPendingStepsSkipped(processingId);
+      await repo.markRunFailed(processingId, failure.code, `${step.name} failed: ${failure.message}`);
       return;
     }
   }
 
-  repo.markRunCompleted(processingId);
+  await repo.markRunCompleted(processingId);
 }

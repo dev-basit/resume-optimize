@@ -42,13 +42,13 @@ export const TailoredResumeStep: StepDefinition = {
     },
   ],
 
-  execute(ctx) {
+  async execute(ctx) {
     const step2 = ctx.previousOutputs[STACK_CLASSIFICATION_STEP_ID];
     const domain = engineeringDomainOf(step2);
     if (!domain) {
       throw new AppError("MISSING_DOMAIN", "Step 2 did not provide an engineering_domain to select a base resume.", 422);
     }
-    const base = resolveTemplateJson(domain, "resume");
+    const base = await resolveTemplateJson(domain, "resume");
     if (!base) {
       throw new AppError(
         "MISSING_BASE_TEMPLATE",
@@ -68,7 +68,7 @@ export const TailoredResumeStep: StepDefinition = {
   },
 
   // Store the tailored JSON verbatim for retrieval, regeneration and PDF rendering.
-  persist(db, processingId, output) {
-    upsertTailoredJson(db, processingId, "resume", JSON.stringify(output ?? {}));
+  async persist(db, processingId, output) {
+    await upsertTailoredJson(db, processingId, "resume", JSON.stringify(output ?? {}));
   },
 };

@@ -11,7 +11,7 @@ export const GET = handle("api/processing/[id]/documents/[type]/file", async (re
   const { id, type } = await ctx.params;
   if (!isDocumentType(type)) throw new AppError("NOT_FOUND", "Unknown document type.", 404);
 
-  const pdf = getPdf(id, type);
+  const pdf = await getPdf(id, type);
   if (!pdf) throw new AppError("NOT_FOUND", "The PDF has not been generated yet.", 404);
 
   const download = new URL(request.url).searchParams.get("download") === "1";

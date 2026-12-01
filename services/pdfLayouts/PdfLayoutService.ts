@@ -1,5 +1,5 @@
 import "server-only";
-import { getDb, nowIso } from "@/lib/database/db";
+import { nowIso, prisma } from "@/lib/database/prisma";
 import { AppError } from "@/lib/errors";
 import type { DocumentType } from "@/types/documents";
 import { DOCUMENT_TYPES } from "@/types/documents";
@@ -13,25 +13,25 @@ export interface PdfLayoutMeta {
 }
 
 interface LayoutRow {
-  type: DocumentType;
-  file_name: string;
+  type: string;
+  fileName: string;
   data: Uint8Array | null;
   notes: string;
-  updated_at: string;
+  updatedAt: string;
 }
 
 function toMeta(row: LayoutRow): PdfLayoutMeta {
   return {
-    type: row.type,
-    fileName: row.file_name,
+    type: row.type as DocumentType,
+    fileName: row.fileName,
     hasFile: row.data != null,
     notes: row.notes,
-    updatedAt: row.updated_at,
+    updatedAt: row.updatedAt,
   };
 }
 
-export function listLayouts(): PdfLayoutMeta[] {
-  const rows = getDb().prepare("SELECT type, file_name, data, notes, updated_at FROM pdf_layouts").all() as unknown as LayoutRow[];
+export async function listLayouts(): Promise<PdfLayoutMeta[]> {
+  const rows = await prisma.pdfLayout.findMany();
   const byType = new Map(rows.map((r) => [r.type, toMeta(r)]));
   // Always report both slots, even before anything is uploaded.
   return DOCUMENT_TYPES.map(
@@ -39,35 +39,29 @@ export function listLayouts(): PdfLayoutMeta[] {
   );
 }
 
-export function getLayout(type: DocumentType): PdfLayoutMeta {
-  const row = getDb().prepare("SELECT type, file_name, data, notes, updated_at FROM pdf_layouts WHERE type = ?").get(type) as
-    | LayoutRow
-    | undefined;
+export async function getLayout(type: DocumentType): Promise<PdfLayoutMeta> {
+  const row = await prisma.pdfLayout.findUnique({ where: { type } });
   return row ? toMeta(row) : { type, fileName: "", hasFile: false, notes: "", updatedAt: null };
 }
 
-export function getLayoutFile(type: DocumentType): { data: Uint8Array; fileName: string } | null {
-  const row = getDb().prepare("SELECT file_name, data FROM pdf_layouts WHERE type = ?").get(type) as
-    | { file_name: string; data: Uint8Array | null }
-    | undefined;
+export async function getLayoutFile(type: DocumentType): Promise<{ data: Uint8Array; fileName: string } | null> {
+  const row = await prisma.pdfLayout.findUnique({ where: { type }, select: { fileName: true, data: true } });
   if (!row || !row.data) return null;
-  return { data: row.data, fileName: row.file_name || `${type}-layout.pdf` };
+  return { data: row.data, fileName: row.fileName || `${type}-layout.pdf` };
 }
 
-export function saveLayout(type: DocumentType, fileName: string, data: Uint8Array, notes?: string): PdfLayoutMeta {
+export async function saveLayout(type: DocumentType, fileName: string, data: Uint8Array, notes?: string): Promise<PdfLayoutMeta> {
   if (!data || data.byteLength === 0) throw new AppError("VALIDATION_ERROR", "The uploaded PDF is empty.", 400);
+  const bytes = data as Uint8Array<ArrayBuffer>;
   const now = nowIso();
-  getDb()
-    .prepare(
-      `INSERT INTO pdf_layouts (type, file_name, data, notes, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?)
-       ON CONFLICT (type) DO UPDATE SET file_name = excluded.file_name, data = excluded.data,
-         notes = excluded.notes, updated_at = excluded.updated_at`,
-    )
-    .run(type, fileName, data, notes ?? "", now, now);
-  return getLayout(type);
+  const row = await prisma.pdfLayout.upsert({
+    where: { type },
+    create: { type, fileName, data: bytes, notes: notes ?? "", createdAt: now, updatedAt: now },
+    update: { fileName, data: bytes, notes: notes ?? "", updatedAt: now },
+  });
+  return toMeta(row);
 }
 
-export function deleteLayout(type: DocumentType): void {
-  getDb().prepare("DELETE FROM pdf_layouts WHERE type = ?").run(type);
+export async function deleteLayout(type: DocumentType): Promise<void> {
+  await prisma.pdfLayout.deleteMany({ where: { type } });
 }

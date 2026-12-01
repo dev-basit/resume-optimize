@@ -6,7 +6,7 @@ import { NextResponse, type NextRequest } from "next/server";
  * services (requireProfile), which validate the session against the database.
  * API routes are excluded here so they can return a 401 JSON instead of a
  * redirect. Kept cookie-presence only because middleware runs on the edge and
- * cannot reach the SQLite database.
+ * cannot reach the database.
  */
 
 const SESSION_COOKIE = "ro_session";

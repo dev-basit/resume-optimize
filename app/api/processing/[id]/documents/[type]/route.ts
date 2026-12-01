@@ -20,7 +20,7 @@ async function parse(ctx: Ctx) {
 export const GET = handle("api/processing/[id]/documents/[type]", async (_req: Request, ctx: Ctx) => {
   await requireProfile();
   const { id, type } = await parse(ctx);
-  return json({ document: getStatus(id, type) });
+  return json({ document: await getStatus(id, type) });
 });
 
 /** Part B: render (or re-render) the PDF from the stored tailored JSON. */

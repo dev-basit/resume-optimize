@@ -1,7 +1,6 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import type { DatabaseSync } from "node:sqlite";
-import { getDb, nowIso } from "@/lib/database/db";
+import { type Db, nowIso, prisma } from "@/lib/database/prisma";
 import type { JobResults } from "@/types/processing";
 import {
   StackClassificationContract,
@@ -17,22 +16,25 @@ import {
  * records, so retries never create duplicates.
  */
 
-export function saveExtractedTools(db: DatabaseSync, processingId: string, output: unknown): void {
+export async function saveExtractedTools(db: Db, processingId: string, output: unknown): Promise<void> {
   const { job_extracted_tools } = ToolsExtractionContract.parse(output);
   const tools = dedupeNamed(job_extracted_tools);
   const now = nowIso();
-  db.prepare("DELETE FROM job_extracted_tools WHERE processing_id = ?").run(processingId);
-  const insert = db.prepare(
-    "INSERT INTO job_extracted_tools (id, processing_id, name, score, position, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-  );
-  tools.forEach((tool, position) => insert.run(randomUUID(), processingId, tool.name, tool.score, position, now));
+  await db.jobExtractedTool.deleteMany({ where: { processingId } });
+  if (tools.length) {
+    await db.jobExtractedTool.createMany({
+      data: tools.map((tool, position) => ({ id: randomUUID(), processingId, name: tool.name, score: tool.score, position, createdAt: now })),
+    });
+  }
 }
 
 /** Base resume ids by normalized stack label (active and most recently updated first). */
-function resumesByStack(db: DatabaseSync): Map<string, string> {
-  const rows = db
-    .prepare("SELECT id, stack FROM resumes WHERE stack <> '' ORDER BY active DESC, updated_at DESC")
-    .all() as { id: string; stack: string }[];
+async function resumesByStack(db: Db): Promise<Map<string, string>> {
+  const rows = await db.resume.findMany({
+    where: { stack: { not: "" } },
+    orderBy: [{ active: "desc" }, { updatedAt: "desc" }],
+    select: { id: true, stack: true },
+  });
   const map = new Map<string, string>();
   for (const row of rows) {
     const key = normalizeStackName(row.stack);
@@ -41,43 +43,44 @@ function resumesByStack(db: DatabaseSync): Map<string, string> {
   return map;
 }
 
-export function saveStackClassification(db: DatabaseSync, processingId: string, output: unknown): void {
+export async function saveStackClassification(db: Db, processingId: string, output: unknown): Promise<void> {
   const parsed = StackClassificationContract.parse(output);
   const stacks = dedupeNamed(parsed.resume_stack);
   const experienceYears = parseExperienceYears(parsed.experience_years);
-  const resumeIds = resumesByStack(db);
+  const resumeIds = await resumesByStack(db);
   const now = nowIso();
 
-  db.prepare("DELETE FROM job_resume_stacks WHERE processing_id = ?").run(processingId);
-  const insert = db.prepare(
-    `INSERT INTO job_resume_stacks (id, processing_id, stack_name, score, position, resume_id, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
-  );
-  stacks.forEach((stack, position) =>
-    insert.run(randomUUID(), processingId, stack.name, stack.score, position, resumeIds.get(normalizeStackName(stack.name)) ?? null, now),
-  );
-  db.prepare("UPDATE processing_runs SET experience_years = ?, updated_at = ? WHERE id = ?").run(experienceYears, now, processingId);
+  await db.jobResumeStack.deleteMany({ where: { processingId } });
+  if (stacks.length) {
+    await db.jobResumeStack.createMany({
+      data: stacks.map((stack, position) => ({
+        id: randomUUID(),
+        processingId,
+        stackName: stack.name,
+        score: stack.score,
+        position,
+        resumeId: resumeIds.get(normalizeStackName(stack.name)) ?? null,
+        createdAt: now,
+      })),
+    });
+  }
+  await db.processingRun.update({ where: { id: processingId }, data: { experienceYears, updatedAt: now } });
 }
 
 /** Structured results for a job, for display and later processing steps. */
-export function getJobResults(processingId: string): JobResults {
-  const db = getDb();
-  const tools = db
-    .prepare("SELECT name, score FROM job_extracted_tools WHERE processing_id = ? ORDER BY position")
-    .all(processingId) as { name: string; score: number }[];
-  const stacks = db
-    .prepare(
-      `SELECT s.stack_name AS name, s.score, s.resume_id AS resumeId, r.name AS resumeName
-       FROM job_resume_stacks s LEFT JOIN resumes r ON r.id = s.resume_id
-       WHERE s.processing_id = ? ORDER BY s.position`,
-    )
-    .all(processingId) as { name: string; score: number; resumeId: string | null; resumeName: string | null }[];
-  const run = db.prepare("SELECT experience_years FROM processing_runs WHERE id = ?").get(processingId) as
-    | { experience_years: number }
-    | undefined;
+export async function getJobResults(processingId: string): Promise<JobResults> {
+  const [tools, stacks, run] = await Promise.all([
+    prisma.jobExtractedTool.findMany({ where: { processingId }, orderBy: { position: "asc" }, select: { name: true, score: true } }),
+    prisma.jobResumeStack.findMany({
+      where: { processingId },
+      orderBy: { position: "asc" },
+      select: { stackName: true, score: true, resumeId: true, resume: { select: { name: true } } },
+    }),
+    prisma.processingRun.findUnique({ where: { id: processingId }, select: { experienceYears: true } }),
+  ]);
   return {
     tools: tools.map((t) => ({ name: t.name, score: t.score })),
-    resumeStacks: stacks.map((s) => ({ name: s.name, score: s.score, resumeId: s.resumeId, resumeName: s.resumeName })),
-    experienceYears: run?.experience_years ?? 0,
+    resumeStacks: stacks.map((s) => ({ name: s.stackName, score: s.score, resumeId: s.resumeId, resumeName: s.resume?.name ?? null })),
+    experienceYears: run?.experienceYears ?? 0,
   };
 }

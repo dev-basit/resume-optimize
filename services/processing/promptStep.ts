@@ -18,7 +18,7 @@ export async function runPromptStep(
   ctx: StepContext,
   contract?: z.ZodType,
 ): Promise<StepExecutionResult> {
-  const prompt = getActivePromptForStep(stepId);
+  const prompt = await getActivePromptForStep(stepId);
   const snapshot = snapshotPrompt(prompt);
 
   let compiled;

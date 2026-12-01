@@ -4,11 +4,11 @@ import { createDomain, listDomains } from "@/services/domains/EngineeringDomainS
 
 export const GET = handle("api/engineering-domains", async () => {
   await requireProfile();
-  return json({ domains: listDomains() });
+  return json({ domains: await listDomains() });
 });
 
 export const POST = handle("api/engineering-domains", async (request: Request) => {
   await requireProfile();
-  const domain = createDomain(await readJson(request));
+  const domain = await createDomain(await readJson(request));
   return json({ domain }, 201);
 });

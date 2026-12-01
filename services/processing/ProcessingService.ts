@@ -15,9 +15,9 @@ import { listSteps } from "./registry";
  */
 
 /** Everything that must be in place before processing can start. */
-export function checkPreconditions(): string[] {
+export async function checkPreconditions(): Promise<string[]> {
   const problems: string[] = [];
-  for (const step of getStepReadiness()) {
+  for (const step of await getStepReadiness()) {
     const definition = listSteps().find((s) => s.id === step.id);
     if (definition?.requiresPrompt && !step.ready && step.problem) problems.push(step.problem);
   }
@@ -30,8 +30,8 @@ export function checkPreconditions(): string[] {
   return problems;
 }
 
-function assertReady() {
-  const problems = checkPreconditions();
+async function assertReady() {
+  const problems = await checkPreconditions();
   if (problems.length) {
     throw new AppError("PRECONDITION_FAILED", problems.join(" "), 422, { preconditions: problems.join("\n") });
   }
@@ -80,22 +80,22 @@ function validateJobUrl(raw: unknown): string {
 }
 
 /** Create a processing run. The caller schedules runPipeline(id). */
-export function startProcessing(input: {
+export async function startProcessing(input: {
   jobTitle?: unknown;
   jobDescription?: unknown;
   jobUrl?: unknown;
   profileId?: string | null;
-}): ProcessingRun {
+}): Promise<ProcessingRun> {
   const jobTitle = validateJobTitle(input.jobTitle);
   const jobDescription = validateJobDescription(input.jobDescription);
   const jobUrl = validateJobUrl(input.jobUrl);
   const profileId = input.profileId ?? null;
-  assertReady();
-  repo.recoverStaleRuns();
+  await assertReady();
+  await repo.recoverStaleRuns();
 
   // Same profile + title + description already processing => duplicate request.
   const hash = createHash("sha256").update(`${profileId ?? ""}\n${jobTitle}\n${jobDescription}`).digest("hex");
-  const created = repo.createRun(
+  const created = await repo.createRun(
     jobTitle,
     jobDescription,
     jobUrl,
@@ -115,34 +115,34 @@ export function startProcessing(input: {
 }
 
 /** Re-run a failed run from its first unfinished step, keeping completed results. */
-export function retryProcessing(id: string): ProcessingRun {
-  const run = repo.getRun(id);
+export async function retryProcessing(id: string): Promise<ProcessingRun> {
+  const run = await repo.getRun(id);
   if (run.status === "completed") {
     throw new AppError("INVALID_STATE", "This run already completed successfully.", 409);
   }
   if (run.status === "running" || isPipelineRunning(id)) {
     throw new AppError("DUPLICATE_PROCESSING", "This run is already processing.", 409, { processingId: id });
   }
-  assertReady();
-  repo.ensureStepRows(id, listSteps().map((s) => ({ id: s.id, order: s.order })));
-  repo.resetUnfinishedSteps(id);
-  repo.markRunRunning(id, null);
+  await assertReady();
+  await repo.ensureStepRows(id, listSteps().map((s) => ({ id: s.id, order: s.order })));
+  await repo.resetUnfinishedSteps(id);
+  await repo.markRunRunning(id, null);
   return repo.getRun(id);
 }
 
-export function getProcessing(id: string): ProcessingRun {
-  repo.recoverStaleRuns();
+export async function getProcessing(id: string): Promise<ProcessingRun> {
+  await repo.recoverStaleRuns();
   return repo.getRun(id);
 }
 
-export function listProcessing(limit?: number): ProcessingRunSummary[] {
-  repo.recoverStaleRuns();
+export async function listProcessing(limit?: number): Promise<ProcessingRunSummary[]> {
+  await repo.recoverStaleRuns();
   return repo.listRuns(limit);
 }
 
-export function deleteProcessing(id: string): void {
+export async function deleteProcessing(id: string): Promise<void> {
   if (isPipelineRunning(id)) {
     throw new AppError("INVALID_STATE", "A run cannot be deleted while it is processing.", 409);
   }
-  repo.deleteRun(id);
+  await repo.deleteRun(id);
 }

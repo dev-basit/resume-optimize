@@ -1,6 +1,6 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { getDb, nowIso } from "@/lib/database/db";
+import { isUniqueViolation, nowIso, prisma } from "@/lib/database/prisma";
 import { AppError, notFound } from "@/lib/errors";
 import { normalizeJsonText, parseJson } from "@/lib/jsonValue";
 import type { DocumentType } from "@/types/documents";
@@ -12,17 +12,17 @@ interface DomainRow {
   name: string;
   label: string;
   position: number;
-  created_at: string;
-  updated_at: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 interface TemplateRow {
   id: string;
-  domain_id: string;
-  type: DocumentType;
-  content_json: string;
-  created_at: string;
-  updated_at: string;
+  domainId: string;
+  type: string;
+  contentJson: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 const MAX_JSON_CHARS = 500_000;
@@ -47,43 +47,42 @@ function humanize(name: string): string {
 function toTemplate(row: TemplateRow): DomainTemplate {
   return {
     id: row.id,
-    domainId: row.domain_id,
-    type: row.type,
-    content: parseJson(row.content_json),
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
+    domainId: row.domainId,
+    type: row.type as DocumentType,
+    content: parseJson(row.contentJson),
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
   };
 }
 
-function templateFlags(domainId: string): Record<DocumentType, boolean> {
-  const rows = getDb().prepare("SELECT type FROM domain_templates WHERE domain_id = ?").all(domainId) as { type: DocumentType }[];
+function toDomain(row: DomainRow, hasTemplate: Record<DocumentType, boolean>): EngineeringDomain {
+  return { id: row.id, name: row.name, label: row.label, position: row.position, createdAt: row.createdAt, updatedAt: row.updatedAt, hasTemplate };
+}
+
+async function templateFlags(domainId: string): Promise<Record<DocumentType, boolean>> {
+  const rows = await prisma.domainTemplate.findMany({ where: { domainId }, select: { type: true } });
   const present = new Set(rows.map((r) => r.type));
   return { resume: present.has("resume"), cover_letter: present.has("cover_letter") };
 }
 
-function toDomain(row: DomainRow): EngineeringDomain {
-  return {
-    id: row.id,
-    name: row.name,
-    label: row.label,
-    position: row.position,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-    hasTemplate: templateFlags(row.id),
-  };
+export async function listDomains(): Promise<EngineeringDomain[]> {
+  const [domains, templates] = await Promise.all([
+    prisma.engineeringDomain.findMany({ orderBy: [{ position: "asc" }, { name: "asc" }] }),
+    prisma.domainTemplate.findMany({ select: { domainId: true, type: true } }),
+  ]);
+  const flags = new Map<string, Record<DocumentType, boolean>>();
+  for (const d of domains) flags.set(d.id, { resume: false, cover_letter: false });
+  for (const t of templates) {
+    const f = flags.get(t.domainId);
+    if (f && (t.type === "resume" || t.type === "cover_letter")) f[t.type] = true;
+  }
+  return domains.map((d) => toDomain(d, flags.get(d.id) ?? { resume: false, cover_letter: false }));
 }
 
-export function listDomains(): EngineeringDomain[] {
-  const rows = getDb()
-    .prepare("SELECT * FROM engineering_domains ORDER BY position, name COLLATE NOCASE")
-    .all() as unknown as DomainRow[];
-  return rows.map(toDomain);
-}
-
-export function getDomain(id: string): EngineeringDomain {
-  const row = getDb().prepare("SELECT * FROM engineering_domains WHERE id = ?").get(id) as DomainRow | undefined;
+export async function getDomain(id: string): Promise<EngineeringDomain> {
+  const row = await prisma.engineeringDomain.findUnique({ where: { id } });
   if (!row) throw notFound("Engineering domain");
-  return toDomain(row);
+  return toDomain(row, await templateFlags(id));
 }
 
 function validateName(raw: unknown): string {
@@ -93,37 +92,34 @@ function validateName(raw: unknown): string {
   return name;
 }
 
-export function createDomain(raw: unknown): EngineeringDomain {
+export async function createDomain(raw: unknown): Promise<EngineeringDomain> {
   const input = (raw ?? {}) as Record<string, unknown>;
   const name = validateName(input.name);
   const label = typeof input.label === "string" && input.label.trim() ? input.label.trim() : humanize(name);
-  const id = randomUUID();
   const now = nowIso();
-  const { max } = getDb().prepare("SELECT COALESCE(MAX(position), -1) AS max FROM engineering_domains").get() as { max: number };
+  const { _max } = await prisma.engineeringDomain.aggregate({ _max: { position: true } });
   try {
-    getDb()
-      .prepare("INSERT INTO engineering_domains (id, name, label, position, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)")
-      .run(id, name, label, max + 1, now, now);
+    const created = await prisma.engineeringDomain.create({
+      data: { id: randomUUID(), name, label, position: (_max.position ?? -1) + 1, createdAt: now, updatedAt: now },
+    });
+    return toDomain(created, { resume: false, cover_letter: false });
   } catch (error) {
-    if (error instanceof Error && /UNIQUE/i.test(error.message)) {
+    if (isUniqueViolation(error)) {
       throw new AppError("CONFLICT", `A domain named “${name}” already exists.`, 409, { name: "Already exists." });
     }
     throw error;
   }
-  return getDomain(id);
 }
 
-export function updateDomain(id: string, raw: unknown): EngineeringDomain {
-  const existing = getDomain(id);
+export async function updateDomain(id: string, raw: unknown): Promise<EngineeringDomain> {
+  const existing = await getDomain(id);
   const input = (raw ?? {}) as Record<string, unknown>;
   const name = input.name === undefined ? existing.name : validateName(input.name);
   const label = input.label === undefined ? existing.label : String(input.label).trim() || humanize(name);
   try {
-    getDb()
-      .prepare("UPDATE engineering_domains SET name = ?, label = ?, updated_at = ? WHERE id = ?")
-      .run(name, label, nowIso(), id);
+    await prisma.engineeringDomain.update({ where: { id }, data: { name, label, updatedAt: nowIso() } });
   } catch (error) {
-    if (error instanceof Error && /UNIQUE/i.test(error.message)) {
+    if (isUniqueViolation(error)) {
       throw new AppError("CONFLICT", `A domain named “${name}” already exists.`, 409, { name: "Already exists." });
     }
     throw error;
@@ -131,41 +127,37 @@ export function updateDomain(id: string, raw: unknown): EngineeringDomain {
   return getDomain(id);
 }
 
-export function deleteDomain(id: string): void {
-  const result = getDb().prepare("DELETE FROM engineering_domains WHERE id = ?").run(id);
-  if (result.changes === 0) throw notFound("Engineering domain");
+export async function deleteDomain(id: string): Promise<void> {
+  const result = await prisma.engineeringDomain.deleteMany({ where: { id } });
+  if (result.count === 0) throw notFound("Engineering domain");
 }
 
-export function getTemplate(domainId: string, type: DocumentType): DomainTemplate | null {
-  const row = getDb()
-    .prepare("SELECT * FROM domain_templates WHERE domain_id = ? AND type = ?")
-    .get(domainId, type) as TemplateRow | undefined;
+export async function getTemplate(domainId: string, type: DocumentType): Promise<DomainTemplate | null> {
+  const row = await prisma.domainTemplate.findUnique({ where: { domainId_type: { domainId, type } } });
   return row ? toTemplate(row) : null;
 }
 
-export function listTemplates(domainId: string): DomainTemplate[] {
-  const rows = getDb().prepare("SELECT * FROM domain_templates WHERE domain_id = ?").all(domainId) as unknown as TemplateRow[];
+export async function listTemplates(domainId: string): Promise<DomainTemplate[]> {
+  const rows = await prisma.domainTemplate.findMany({ where: { domainId } });
   return rows.map(toTemplate);
 }
 
-export function upsertTemplate(domainId: string, typeRaw: unknown, contentRaw: unknown): DomainTemplate {
-  getDomain(domainId); // ensure the domain exists
+export async function upsertTemplate(domainId: string, typeRaw: unknown, contentRaw: unknown): Promise<DomainTemplate> {
+  await getDomain(domainId); // ensure the domain exists
   if (!isDocumentType(typeRaw)) throw new AppError("VALIDATION_ERROR", "type must be 'resume' or 'cover_letter'.", 400);
   const content = normalizeJsonText(contentRaw, "content");
   if (content.length > MAX_JSON_CHARS) throw new AppError("VALIDATION_ERROR", "Template JSON is too large.", 400);
   const now = nowIso();
-  getDb()
-    .prepare(
-      `INSERT INTO domain_templates (id, domain_id, type, content_json, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?)
-       ON CONFLICT (domain_id, type) DO UPDATE SET content_json = excluded.content_json, updated_at = excluded.updated_at`,
-    )
-    .run(randomUUID(), domainId, typeRaw, content, now, now);
-  return getTemplate(domainId, typeRaw)!;
+  const row = await prisma.domainTemplate.upsert({
+    where: { domainId_type: { domainId, type: typeRaw } },
+    create: { id: randomUUID(), domainId, type: typeRaw, contentJson: content, createdAt: now, updatedAt: now },
+    update: { contentJson: content, updatedAt: now },
+  });
+  return toTemplate(row);
 }
 
-export function deleteTemplate(domainId: string, type: DocumentType): void {
-  getDb().prepare("DELETE FROM domain_templates WHERE domain_id = ? AND type = ?").run(domainId, type);
+export async function deleteTemplate(domainId: string, type: DocumentType): Promise<void> {
+  await prisma.domainTemplate.deleteMany({ where: { domainId, type } });
 }
 
 /**
@@ -174,15 +166,16 @@ export function deleteTemplate(domainId: string, type: DocumentType): void {
  * "Full Stack Engineering" and "full_stack_engineering" resolve to the same
  * domain. Returns the raw stored JSON text, or null if none is configured.
  */
-export function resolveTemplateJson(domainValue: string, type: DocumentType): { domainName: string; json: string } | null {
+export async function resolveTemplateJson(domainValue: string, type: DocumentType): Promise<{ domainName: string; json: string } | null> {
   const key = normalizeDomainKey(domainValue);
   if (!key) return null;
-  const rows = getDb().prepare("SELECT id, name FROM engineering_domains").all() as { id: string; name: string }[];
+  const rows = await prisma.engineeringDomain.findMany({ select: { id: true, name: true } });
   const match = rows.find((r) => normalizeDomainKey(r.name) === key);
   if (!match) return null;
-  const row = getDb()
-    .prepare("SELECT content_json FROM domain_templates WHERE domain_id = ? AND type = ?")
-    .get(match.id, type) as { content_json: string } | undefined;
+  const row = await prisma.domainTemplate.findUnique({
+    where: { domainId_type: { domainId: match.id, type } },
+    select: { contentJson: true },
+  });
   if (!row) return null;
-  return { domainName: match.name, json: row.content_json };
+  return { domainName: match.name, json: row.contentJson };
 }

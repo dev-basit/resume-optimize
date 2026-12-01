@@ -7,12 +7,12 @@ type Ctx = RouteContext<"/api/processing/[id]">;
 export const GET = handle("api/processing/[id]", async (_req: Request, ctx: Ctx) => {
   await requireProfile();
   const { id } = await ctx.params;
-  return json({ run: getProcessing(id) });
+  return json({ run: await getProcessing(id) });
 });
 
 export const DELETE = handle("api/processing/[id]", async (_req: Request, ctx: Ctx) => {
   await requireProfile();
   const { id } = await ctx.params;
-  deleteProcessing(id);
+  await deleteProcessing(id);
   return new Response(null, { status: 204 });
 });

@@ -1,0 +1,213 @@
+// Prisma schema — a 1:1 model of the original SQLite schema, mapped to the same
+// PostgreSQL table/column names (@map/@@map) so existing data and behavior are
+// preserved. Timestamps stay ISO-8601 strings (as the app stores them) and the
+// 0/1 integer booleans stay Int so values and comparisons are unchanged.
+//
+// A few SQLite constraints Prisma cannot express in the schema are created in
+// the migration SQL instead (see prisma/migrations/.../migration.sql):
+//   - prompts: partial UNIQUE (step_id) WHERE enabled = 1
+//   - case-insensitive UNIQUE on profiles.username and engineering_domains.name
+//   - case-insensitive UNIQUE on (processing_id, name/stack_name) for job results
+//   - CHECK constraints for the enum-like text columns
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Prompt {
+  id           String @id
+  name         String
+  description  String @default("")
+  stepId       String @map("step_id")
+  content      String
+  outputSchema String @default("") @map("output_schema")
+  schemaFormat String @default("none") @map("schema_format")
+  enabled      Int    @default(1)
+  version      Int    @default(1)
+  createdAt    String @map("created_at")
+  updatedAt    String @map("updated_at")
+
+  @@map("prompts")
+}
+
+model Resume {
+  id             String @id
+  name           String
+  stack          String @default("")
+  sourceType     String @map("source_type")
+  sourceFileName String @default("") @map("source_file_name")
+  content        String
+  active         Int    @default(1)
+  createdAt      String @map("created_at")
+  updatedAt      String @map("updated_at")
+
+  processingRuns ProcessingRun[]
+  resumeStacks   JobResumeStack[]
+
+  @@map("resumes")
+}
+
+model ProcessingRun {
+  id               String  @id
+  jobDescription   String  @map("job_description")
+  jdHash           String  @map("jd_hash")
+  status           String
+  currentStep      String? @map("current_step")
+  selectedResumeId String? @map("selected_resume_id")
+  errorCode        String? @map("error_code")
+  errorMessage     String? @map("error_message")
+  createdAt        String  @map("created_at")
+  updatedAt        String  @map("updated_at")
+  jobTitle         String  @default("") @map("job_title")
+  experienceYears  Int     @default(0) @map("experience_years")
+  jobUrl           String  @default("") @map("job_url")
+  profileId        String? @map("profile_id")
+
+  selectedResume Resume?                @relation(fields: [selectedResumeId], references: [id], onDelete: SetNull)
+  profile        Profile?               @relation(fields: [profileId], references: [id], onDelete: SetNull)
+  steps          StepRun[]
+  extractedTools JobExtractedTool[]
+  resumeStacks   JobResumeStack[]
+  generatedDocs  JobGeneratedDocument[]
+
+  @@index([createdAt(sort: Desc)], map: "processing_runs_created")
+  @@index([jdHash, status], map: "processing_runs_jd_status")
+  @@map("processing_runs")
+}
+
+model StepRun {
+  id             String  @id
+  processingId   String  @map("processing_id")
+  stepId         String  @map("step_id")
+  stepOrder      Int     @map("step_order")
+  status         String
+  inputSnapshot  String? @map("input_snapshot")
+  promptSnapshot String? @map("prompt_snapshot")
+  rawResponse    String? @map("raw_response")
+  output         String?
+  errorCode      String? @map("error_code")
+  errorMessage   String? @map("error_message")
+  errorDetails   String? @map("error_details")
+  startedAt      String? @map("started_at")
+  completedAt    String? @map("completed_at")
+  createdAt      String  @map("created_at")
+  updatedAt      String  @map("updated_at")
+
+  run ProcessingRun @relation(fields: [processingId], references: [id], onDelete: Cascade)
+
+  @@unique([processingId, stepId])
+  @@map("step_runs")
+}
+
+model JobExtractedTool {
+  id           String @id
+  processingId String @map("processing_id")
+  name         String
+  score        Int
+  position     Int
+  createdAt    String @map("created_at")
+
+  run ProcessingRun @relation(fields: [processingId], references: [id], onDelete: Cascade)
+
+  @@map("job_extracted_tools")
+}
+
+model JobResumeStack {
+  id           String  @id
+  processingId String  @map("processing_id")
+  stackName    String  @map("stack_name")
+  score        Int
+  position     Int
+  resumeId     String? @map("resume_id")
+  createdAt    String  @map("created_at")
+
+  run    ProcessingRun @relation(fields: [processingId], references: [id], onDelete: Cascade)
+  resume Resume?       @relation(fields: [resumeId], references: [id], onDelete: SetNull)
+
+  @@map("job_resume_stacks")
+}
+
+model Profile {
+  id              String @id
+  username        String
+  passwordHash    String @map("password_hash")
+  profileInfoJson String @default("{}") @map("profile_info_json")
+  createdAt       String @map("created_at")
+  updatedAt       String @map("updated_at")
+
+  sessions       Session[]
+  processingRuns ProcessingRun[]
+
+  @@map("profiles")
+}
+
+model Session {
+  id        String @id
+  profileId String @map("profile_id")
+  createdAt String @map("created_at")
+  expiresAt String @map("expires_at")
+
+  profile Profile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@index([profileId], map: "sessions_profile")
+  @@map("sessions")
+}
+
+model EngineeringDomain {
+  id        String @id
+  name      String
+  label     String @default("")
+  position  Int    @default(0)
+  createdAt String @map("created_at")
+  updatedAt String @map("updated_at")
+
+  templates DomainTemplate[]
+
+  @@map("engineering_domains")
+}
+
+model DomainTemplate {
+  id          String @id
+  domainId    String @map("domain_id")
+  type        String
+  contentJson String @default("{}") @map("content_json")
+  createdAt   String @map("created_at")
+  updatedAt   String @map("updated_at")
+
+  domain EngineeringDomain @relation(fields: [domainId], references: [id], onDelete: Cascade)
+
+  @@unique([domainId, type])
+  @@map("domain_templates")
+}
+
+model PdfLayout {
+  type      String @id
+  fileName  String @default("") @map("file_name")
+  data      Bytes?
+  notes     String @default("")
+  createdAt String @map("created_at")
+  updatedAt String @map("updated_at")
+
+  @@map("pdf_layouts")
+}
+
+model JobGeneratedDocument {
+  id           String  @id
+  processingId String  @map("processing_id")
+  type         String
+  tailoredJson String  @default("{}") @map("tailored_json")
+  pdfData      Bytes?  @map("pdf_data")
+  pdfFileName  String  @default("") @map("pdf_file_name")
+  createdAt    String  @map("created_at")
+  updatedAt    String  @map("updated_at")
+
+  run ProcessingRun @relation(fields: [processingId], references: [id], onDelete: Cascade)
+
+  @@unique([processingId, type])
+  @@map("job_generated_documents")
+}

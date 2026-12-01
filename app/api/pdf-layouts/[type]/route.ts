@@ -16,7 +16,7 @@ async function docType(ctx: Ctx) {
 
 export const GET = handle("api/pdf-layouts/[type]", async (_req: Request, ctx: Ctx) => {
   await requireProfile();
-  return json({ layout: getLayout(await docType(ctx)) });
+  return json({ layout: await getLayout(await docType(ctx)) });
 });
 
 export const PUT = handle("api/pdf-layouts/[type]", async (request: Request, ctx: Ctx) => {
@@ -38,11 +38,11 @@ export const PUT = handle("api/pdf-layouts/[type]", async (request: Request, ctx
 
   const notes = typeof form.get("notes") === "string" ? (form.get("notes") as string) : "";
   const fileName = file.name || `${type}-layout.pdf`;
-  return json({ layout: saveLayout(type, fileName, data, notes) });
+  return json({ layout: await saveLayout(type, fileName, data, notes) });
 });
 
 export const DELETE = handle("api/pdf-layouts/[type]", async (_req: Request, ctx: Ctx) => {
   await requireProfile();
-  deleteLayout(await docType(ctx));
+  await deleteLayout(await docType(ctx));
   return new Response(null, { status: 204 });
 });

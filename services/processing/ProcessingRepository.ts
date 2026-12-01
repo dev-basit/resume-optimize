@@ -1,8 +1,8 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { getDb, nowIso, transaction } from "@/lib/database/db";
+import { type Db, nowIso, prisma } from "@/lib/database/prisma";
 import { notFound } from "@/lib/errors";
-import type { ProcessingRun, ProcessingRunSummary, StepRun } from "@/types/processing";
+import type { ProcessingRun, ProcessingStatus, ProcessingRunSummary, StepRun, StepStatus } from "@/types/processing";
 import type { PromptSnapshot } from "@/types/prompt";
 import { getJobResults } from "./JobResultsRepository";
 import { getStep } from "./registry";
@@ -12,37 +12,21 @@ import { getStep } from "./registry";
 /** A run with no progress for this long is considered interrupted (e.g. server restart). */
 const STALE_AFTER_MS = 15 * 60_000;
 
-interface RunRow {
-  id: string;
-  job_title: string;
-  job_description: string;
-  job_url: string;
-  profile_id: string | null;
-  jd_hash: string;
-  status: ProcessingRun["status"];
-  current_step: string | null;
-  selected_resume_id: string | null;
-  error_code: string | null;
-  error_message: string | null;
-  created_at: string;
-  updated_at: string;
-}
-
 interface StepRow {
   id: string;
-  processing_id: string;
-  step_id: string;
-  step_order: number;
-  status: StepRun["status"];
-  input_snapshot: string | null;
-  prompt_snapshot: string | null;
-  raw_response: string | null;
+  processingId: string;
+  stepId: string;
+  stepOrder: number;
+  status: string;
+  inputSnapshot: string | null;
+  promptSnapshot: string | null;
+  rawResponse: string | null;
   output: string | null;
-  error_code: string | null;
-  error_message: string | null;
-  error_details: string | null;
-  started_at: string | null;
-  completed_at: string | null;
+  errorCode: string | null;
+  errorMessage: string | null;
+  errorDetails: string | null;
+  startedAt: string | null;
+  completedAt: string | null;
 }
 
 const parse = (json: string | null): unknown => {
@@ -54,23 +38,23 @@ const parse = (json: string | null): unknown => {
   }
 };
 
+const json = (value: unknown) => (value === undefined ? null : JSON.stringify(value));
+
 function toStepRun(row: StepRow): StepRun {
   return {
     id: row.id,
-    processingId: row.processing_id,
-    stepId: row.step_id,
-    stepName: getStep(row.step_id)?.name ?? row.step_id,
-    order: row.step_order,
-    status: row.status,
-    input: parse(row.input_snapshot),
-    prompt: parse(row.prompt_snapshot) as PromptSnapshot | null,
-    rawResponse: row.raw_response,
+    processingId: row.processingId,
+    stepId: row.stepId,
+    stepName: getStep(row.stepId)?.name ?? row.stepId,
+    order: row.stepOrder,
+    status: row.status as StepStatus,
+    input: parse(row.inputSnapshot),
+    prompt: parse(row.promptSnapshot) as PromptSnapshot | null,
+    rawResponse: row.rawResponse,
     output: parse(row.output),
-    error: row.error_code
-      ? { code: row.error_code, message: row.error_message ?? "", details: row.error_details }
-      : null,
-    startedAt: row.started_at,
-    completedAt: row.completed_at,
+    error: row.errorCode ? { code: row.errorCode, message: row.errorMessage ?? "", details: row.errorDetails } : null,
+    startedAt: row.startedAt,
+    completedAt: row.completedAt,
   };
 }
 
@@ -80,200 +64,219 @@ function jobTitleHint(jd: string): string {
 }
 
 /** Create a run with one pending row per step. Returns null if an identical JD is already being processed. */
-export function createRun(
+export async function createRun(
   jobTitle: string,
   jobDescription: string,
   jobUrl: string,
   profileId: string | null,
   jdHash: string,
   steps: { id: string; order: number }[],
-): { id: string; duplicateOf: null } | { id: null; duplicateOf: string } {
-  return transaction((db) => {
+): Promise<{ id: string; duplicateOf: null } | { id: null; duplicateOf: string }> {
+  return prisma.$transaction(async (tx) => {
     const staleBefore = new Date(Date.now() - STALE_AFTER_MS).toISOString();
-    const active = db
-      .prepare(
-        "SELECT id FROM processing_runs WHERE jd_hash = ? AND status IN ('pending', 'running') AND updated_at > ? LIMIT 1",
-      )
-      .get(jdHash, staleBefore) as { id: string } | undefined;
+    const active = await tx.processingRun.findFirst({
+      where: { jdHash, status: { in: ["pending", "running"] }, updatedAt: { gt: staleBefore } },
+      select: { id: true },
+    });
     if (active) return { id: null, duplicateOf: active.id };
 
     const id = randomUUID();
     const now = nowIso();
-    db.prepare(
-      `INSERT INTO processing_runs (id, job_title, job_description, job_url, profile_id, jd_hash, status, current_step, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, 'running', ?, ?, ?)`,
-    ).run(id, jobTitle, jobDescription, jobUrl, profileId, jdHash, steps[0]?.id ?? null, now, now);
-    const insertStep = db.prepare(
-      `INSERT INTO step_runs (id, processing_id, step_id, step_order, status, created_at, updated_at)
-       VALUES (?, ?, ?, ?, 'pending', ?, ?)`,
-    );
-    for (const step of steps) insertStep.run(randomUUID(), id, step.id, step.order, now, now);
+    await tx.processingRun.create({
+      data: {
+        id,
+        jobTitle,
+        jobDescription,
+        jobUrl,
+        profileId,
+        jdHash,
+        status: "running",
+        currentStep: steps[0]?.id ?? null,
+        createdAt: now,
+        updatedAt: now,
+      },
+    });
+    if (steps.length) {
+      await tx.stepRun.createMany({
+        data: steps.map((step) => ({ id: randomUUID(), processingId: id, stepId: step.id, stepOrder: step.order, status: "pending", createdAt: now, updatedAt: now })),
+      });
+    }
     return { id, duplicateOf: null };
   });
 }
 
-export function getRun(id: string): ProcessingRun {
-  const db = getDb();
-  const row = db.prepare("SELECT * FROM processing_runs WHERE id = ?").get(id) as RunRow | undefined;
+export async function getRun(id: string): Promise<ProcessingRun> {
+  const row = await prisma.processingRun.findUnique({ where: { id }, include: { steps: { orderBy: { stepOrder: "asc" } } } });
   if (!row) throw notFound("Processing run");
-  const steps = db
-    .prepare("SELECT * FROM step_runs WHERE processing_id = ? ORDER BY step_order")
-    .all(id) as unknown as StepRow[];
   return {
     id: row.id,
-    jobTitle: row.job_title,
-    jobDescription: row.job_description,
-    jobUrl: row.job_url,
-    profileId: row.profile_id,
-    status: row.status,
-    currentStep: row.current_step,
-    selectedResumeId: row.selected_resume_id,
-    error: row.error_code ? { code: row.error_code, message: row.error_message ?? "" } : null,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-    steps: steps.map(toStepRun),
-    results: getJobResults(id),
+    jobTitle: row.jobTitle,
+    jobDescription: row.jobDescription,
+    jobUrl: row.jobUrl,
+    profileId: row.profileId,
+    status: row.status as ProcessingStatus,
+    currentStep: row.currentStep,
+    selectedResumeId: row.selectedResumeId,
+    error: row.errorCode ? { code: row.errorCode, message: row.errorMessage ?? "" } : null,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+    steps: row.steps.map(toStepRun),
+    results: await getJobResults(id),
   };
 }
 
-export function listRuns(limit = 20): ProcessingRunSummary[] {
-  const rows = getDb()
-    .prepare("SELECT * FROM processing_runs ORDER BY created_at DESC LIMIT ?")
-    .all(limit) as unknown as RunRow[];
+export async function listRuns(limit = 20): Promise<ProcessingRunSummary[]> {
+  const rows = await prisma.processingRun.findMany({ orderBy: { createdAt: "desc" }, take: limit });
   return rows.map((r) => ({
     id: r.id,
-    status: r.status,
-    currentStep: r.current_step,
-    jobTitleHint: r.job_title || jobTitleHint(r.job_description),
-    createdAt: r.created_at,
-    updatedAt: r.updated_at,
+    status: r.status as ProcessingStatus,
+    currentStep: r.currentStep,
+    jobTitleHint: r.jobTitle || jobTitleHint(r.jobDescription),
+    createdAt: r.createdAt,
+    updatedAt: r.updatedAt,
   }));
 }
 
-export function deleteRun(id: string): void {
-  const result = getDb().prepare("DELETE FROM processing_runs WHERE id = ?").run(id);
-  if (result.changes === 0) throw notFound("Processing run");
+export async function deleteRun(id: string): Promise<void> {
+  const result = await prisma.processingRun.deleteMany({ where: { id } });
+  if (result.count === 0) throw notFound("Processing run");
 }
 
-export function markRunRunning(id: string, currentStep: string | null) {
-  getDb()
-    .prepare(
-      "UPDATE processing_runs SET status = 'running', current_step = ?, error_code = NULL, error_message = NULL, updated_at = ? WHERE id = ?",
-    )
-    .run(currentStep, nowIso(), id);
-}
-
-export function markRunCompleted(id: string) {
-  getDb()
-    .prepare("UPDATE processing_runs SET status = 'completed', current_step = NULL, updated_at = ? WHERE id = ?")
-    .run(nowIso(), id);
-}
-
-export function markRunFailed(id: string, code: string, message: string) {
-  getDb()
-    .prepare("UPDATE processing_runs SET status = 'failed', error_code = ?, error_message = ?, updated_at = ? WHERE id = ?")
-    .run(code, message, nowIso(), id);
-}
-
-export function markStepRunning(processingId: string, stepId: string) {
-  const now = nowIso();
-  transaction((db) => {
-    db.prepare(
-      `UPDATE step_runs SET status = 'running', started_at = ?, completed_at = NULL, error_code = NULL,
-         error_message = NULL, error_details = NULL, updated_at = ? WHERE processing_id = ? AND step_id = ?`,
-    ).run(now, now, processingId, stepId);
-    db.prepare("UPDATE processing_runs SET current_step = ?, updated_at = ? WHERE id = ?").run(stepId, now, processingId);
+export async function markRunRunning(id: string, currentStep: string | null): Promise<void> {
+  await prisma.processingRun.updateMany({
+    where: { id },
+    data: { status: "running", currentStep, errorCode: null, errorMessage: null, updatedAt: nowIso() },
   });
 }
 
-const json = (value: unknown) => (value === undefined ? null : JSON.stringify(value));
+export async function markRunCompleted(id: string): Promise<void> {
+  await prisma.processingRun.updateMany({ where: { id }, data: { status: "completed", currentStep: null, updatedAt: nowIso() } });
+}
 
-export function markStepCompleted(
+export async function markRunFailed(id: string, code: string, message: string): Promise<void> {
+  await prisma.processingRun.updateMany({ where: { id }, data: { status: "failed", errorCode: code, errorMessage: message, updatedAt: nowIso() } });
+}
+
+export async function markStepRunning(processingId: string, stepId: string): Promise<void> {
+  const now = nowIso();
+  await prisma.$transaction([
+    prisma.stepRun.updateMany({
+      where: { processingId, stepId },
+      data: { status: "running", startedAt: now, completedAt: null, errorCode: null, errorMessage: null, errorDetails: null, updatedAt: now },
+    }),
+    prisma.processingRun.updateMany({ where: { id: processingId }, data: { currentStep: stepId, updatedAt: now } }),
+  ]);
+}
+
+export async function markStepCompleted(
+  db: Db,
   processingId: string,
   stepId: string,
   result: { input: unknown; prompt?: PromptSnapshot; rawResponse?: string; output: unknown },
-) {
+): Promise<void> {
   const now = nowIso();
-  getDb()
-    .prepare(
-      `UPDATE step_runs SET status = 'completed', input_snapshot = ?, prompt_snapshot = ?, raw_response = ?, output = ?,
-         completed_at = ?, updated_at = ? WHERE processing_id = ? AND step_id = ?`,
-    )
-    .run(json(result.input), json(result.prompt), result.rawResponse ?? null, json(result.output), now, now, processingId, stepId);
+  await db.stepRun.updateMany({
+    where: { processingId, stepId },
+    data: {
+      status: "completed",
+      inputSnapshot: json(result.input),
+      promptSnapshot: json(result.prompt),
+      rawResponse: result.rawResponse ?? null,
+      output: json(result.output),
+      completedAt: now,
+      updatedAt: now,
+    },
+  });
 }
 
-export function markStepFailed(
+export async function markStepFailed(
   processingId: string,
   stepId: string,
-  failure: {
-    code: string;
-    message: string;
-    details?: string | null;
-    input?: unknown;
-    prompt?: PromptSnapshot;
-    rawResponse?: string;
-  },
-) {
+  failure: { code: string; message: string; details?: string | null; input?: unknown; prompt?: PromptSnapshot; rawResponse?: string },
+): Promise<void> {
   const now = nowIso();
-  getDb()
-    .prepare(
-      `UPDATE step_runs SET status = 'failed', input_snapshot = COALESCE(?, input_snapshot),
-         prompt_snapshot = COALESCE(?, prompt_snapshot), raw_response = ?, output = NULL, error_code = ?, error_message = ?,
-         error_details = ?, completed_at = ?, updated_at = ? WHERE processing_id = ? AND step_id = ?`,
-    )
-    .run(json(failure.input), json(failure.prompt), failure.rawResponse ?? null, failure.code, failure.message, failure.details ?? null, now, now, processingId, stepId);
+  // COALESCE parity: only overwrite the input/prompt snapshots when provided.
+  const data: Record<string, unknown> = {
+    status: "failed",
+    rawResponse: failure.rawResponse ?? null,
+    output: null,
+    errorCode: failure.code,
+    errorMessage: failure.message,
+    errorDetails: failure.details ?? null,
+    completedAt: now,
+    updatedAt: now,
+  };
+  if (failure.input !== undefined) data.inputSnapshot = JSON.stringify(failure.input);
+  if (failure.prompt !== undefined) data.promptSnapshot = JSON.stringify(failure.prompt);
+  await prisma.stepRun.updateMany({ where: { processingId, stepId }, data });
 }
 
 /** Later steps that never ran because an earlier one failed. */
-export function markPendingStepsSkipped(processingId: string) {
-  getDb()
-    .prepare(
-      `UPDATE step_runs SET status = 'skipped', error_code = NULL, error_message = NULL, updated_at = ?
-       WHERE processing_id = ? AND status = 'pending'`,
-    )
-    .run(nowIso(), processingId);
+export async function markPendingStepsSkipped(processingId: string): Promise<void> {
+  await prisma.stepRun.updateMany({
+    where: { processingId, status: "pending" },
+    data: { status: "skipped", errorCode: null, errorMessage: null, updatedAt: nowIso() },
+  });
 }
 
 /** Prepare a failed run for retry: completed steps are kept; failed/skipped ones go back to pending. */
-export function resetUnfinishedSteps(processingId: string) {
-  getDb()
-    .prepare(
-      `UPDATE step_runs SET status = 'pending', raw_response = NULL, output = NULL, error_code = NULL, error_message = NULL,
-         error_details = NULL, started_at = NULL, completed_at = NULL, updated_at = ?
-       WHERE processing_id = ? AND status IN ('failed', 'skipped', 'running', 'pending')`,
-    )
-    .run(nowIso(), processingId);
+export async function resetUnfinishedSteps(processingId: string): Promise<void> {
+  await prisma.stepRun.updateMany({
+    where: { processingId, status: { in: ["failed", "skipped", "running", "pending"] } },
+    data: {
+      status: "pending",
+      rawResponse: null,
+      output: null,
+      errorCode: null,
+      errorMessage: null,
+      errorDetails: null,
+      startedAt: null,
+      completedAt: null,
+      updatedAt: nowIso(),
+    },
+  });
 }
 
 /** Add rows for steps registered after this run was created (so old runs can be continued). */
-export function ensureStepRows(processingId: string, steps: { id: string; order: number }[]) {
+export async function ensureStepRows(processingId: string, steps: { id: string; order: number }[]): Promise<void> {
+  if (!steps.length) return;
   const now = nowIso();
-  const insert = getDb().prepare(
-    `INSERT OR IGNORE INTO step_runs (id, processing_id, step_id, step_order, status, created_at, updated_at)
-     VALUES (?, ?, ?, ?, 'pending', ?, ?)`,
-  );
-  for (const step of steps) insert.run(randomUUID(), processingId, step.id, step.order, now, now);
+  await prisma.stepRun.createMany({
+    data: steps.map((step) => ({ id: randomUUID(), processingId, stepId: step.id, stepOrder: step.order, status: "pending", createdAt: now, updatedAt: now })),
+    skipDuplicates: true,
+  });
 }
 
 /** Runs left "running" by a crash or restart are marked failed so they can be inspected and retried. */
-export function recoverStaleRuns() {
+export async function recoverStaleRuns(): Promise<void> {
   const staleBefore = new Date(Date.now() - STALE_AFTER_MS).toISOString();
   const now = nowIso();
-  transaction((db) => {
-    const stale = db
-      .prepare("SELECT id FROM processing_runs WHERE status IN ('pending', 'running') AND updated_at <= ?")
-      .all(staleBefore) as { id: string }[];
-    for (const { id } of stale) {
-      db.prepare(
-        `UPDATE step_runs SET status = 'failed', error_code = 'INTERRUPTED',
-           error_message = 'Processing was interrupted (for example by a server restart).', completed_at = ?, updated_at = ?
-         WHERE processing_id = ? AND status = 'running'`,
-      ).run(now, now, id);
-      db.prepare("UPDATE step_runs SET status = 'skipped', updated_at = ? WHERE processing_id = ? AND status = 'pending'").run(now, id);
-      db.prepare(
-        `UPDATE processing_runs SET status = 'failed', error_code = 'INTERRUPTED',
-           error_message = 'Processing was interrupted. Retry to continue from the failed step.', updated_at = ? WHERE id = ?`,
-      ).run(now, id);
-    }
+  const stale = await prisma.processingRun.findMany({
+    where: { status: { in: ["pending", "running"] }, updatedAt: { lte: staleBefore } },
+    select: { id: true },
   });
+  if (!stale.length) return;
+  const ids = stale.map((s) => s.id);
+  await prisma.$transaction([
+    prisma.stepRun.updateMany({
+      where: { processingId: { in: ids }, status: "running" },
+      data: {
+        status: "failed",
+        errorCode: "INTERRUPTED",
+        errorMessage: "Processing was interrupted (for example by a server restart).",
+        completedAt: now,
+        updatedAt: now,
+      },
+    }),
+    prisma.stepRun.updateMany({ where: { processingId: { in: ids }, status: "pending" }, data: { status: "skipped", updatedAt: now } }),
+    prisma.processingRun.updateMany({
+      where: { id: { in: ids } },
+      data: {
+        status: "failed",
+        errorCode: "INTERRUPTED",
+        errorMessage: "Processing was interrupted. Retry to continue from the failed step.",
+        updatedAt: now,
+      },
+    }),
+  ]);
 }

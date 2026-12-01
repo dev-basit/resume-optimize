@@ -7,5 +7,5 @@ type Ctx = { params: Promise<{ id: string }> };
 export const GET = handle("api/processing/[id]/documents", async (_req: Request, ctx: Ctx) => {
   await requireProfile();
   const { id } = await ctx.params;
-  return json({ documents: listStatuses(id) });
+  return json({ documents: await listStatuses(id) });
 });

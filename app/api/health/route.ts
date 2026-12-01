@@ -1,5 +1,5 @@
 import { connection } from "next/server";
-import { getDb } from "@/lib/database/db";
+import { prisma } from "@/lib/database/prisma";
 import { ConfigError, getProviderConfig } from "@/lib/env";
 
 /**
@@ -20,7 +20,7 @@ export async function GET() {
 
   let database: "ok" | "error" = "ok";
   try {
-    getDb().prepare("SELECT 1").get();
+    await prisma.$queryRaw`SELECT 1`;
   } catch (error) {
     database = "error";
     console.error("[health] database check failed:", error instanceof Error ? error.message : error);

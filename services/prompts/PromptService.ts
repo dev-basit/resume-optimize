@@ -1,7 +1,7 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { getDb, nowIso } from "@/lib/database/db";
+import { isUniqueViolation, nowIso, prisma } from "@/lib/database/prisma";
 import { AppError, notFound } from "@/lib/errors";
 import { OutputSchemaError, compileOutputSchema } from "@/lib/outputSchema";
 import { unknownVariables } from "@/lib/promptTemplate";
@@ -18,14 +18,14 @@ interface PromptRow {
   id: string;
   name: string;
   description: string;
-  step_id: string;
+  stepId: string;
   content: string;
-  output_schema: string;
-  schema_format: Prompt["schemaFormat"];
+  outputSchema: string;
+  schemaFormat: string;
   enabled: number;
   version: number;
-  created_at: string;
-  updated_at: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 function toPrompt(row: PromptRow): Prompt {
@@ -33,14 +33,14 @@ function toPrompt(row: PromptRow): Prompt {
     id: row.id,
     name: row.name,
     description: row.description,
-    stepId: row.step_id,
+    stepId: row.stepId,
     content: row.content,
-    outputSchema: row.output_schema,
-    schemaFormat: row.schema_format,
+    outputSchema: row.outputSchema,
+    schemaFormat: row.schemaFormat as Prompt["schemaFormat"],
     enabled: row.enabled === 1,
     version: row.version,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
   };
 }
 
@@ -94,7 +94,7 @@ function validateInput(raw: unknown): PromptInput {
 }
 
 function conflictIfDuplicateEnabled(error: unknown, stepId: string): never {
-  if (error instanceof Error && /UNIQUE constraint failed: prompts\.step_id/i.test(error.message)) {
+  if (isUniqueViolation(error)) {
     const step = getStepInfo(stepId);
     throw new AppError(
       "PROMPT_CONFLICT",
@@ -106,36 +106,46 @@ function conflictIfDuplicateEnabled(error: unknown, stepId: string): never {
   throw error;
 }
 
-export function listPrompts(): Prompt[] {
-  const rows = getDb().prepare("SELECT * FROM prompts ORDER BY step_id, enabled DESC, updated_at DESC").all();
-  return (rows as unknown as PromptRow[]).map(toPrompt);
+export async function listPrompts(): Promise<Prompt[]> {
+  const rows = await prisma.prompt.findMany({
+    orderBy: [{ stepId: "asc" }, { enabled: "desc" }, { updatedAt: "desc" }],
+  });
+  return rows.map(toPrompt);
 }
 
-export function getPrompt(id: string): Prompt {
-  const row = getDb().prepare("SELECT * FROM prompts WHERE id = ?").get(id) as PromptRow | undefined;
+export async function getPrompt(id: string): Promise<Prompt> {
+  const row = await prisma.prompt.findUnique({ where: { id } });
   if (!row) throw notFound("Prompt");
   return toPrompt(row);
 }
 
-export function createPrompt(raw: unknown): Prompt {
+export async function createPrompt(raw: unknown): Promise<Prompt> {
   const input = validateInput(raw);
-  const id = randomUUID();
   const now = nowIso();
   try {
-    getDb()
-      .prepare(
-        `INSERT INTO prompts (id, name, description, step_id, content, output_schema, schema_format, enabled, version, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
-      )
-      .run(id, input.name, input.description, input.stepId, input.content, input.outputSchema, input.schemaFormat, input.enabled ? 1 : 0, now, now);
+    const created = await prisma.prompt.create({
+      data: {
+        id: randomUUID(),
+        name: input.name,
+        description: input.description,
+        stepId: input.stepId,
+        content: input.content,
+        outputSchema: input.outputSchema,
+        schemaFormat: input.schemaFormat,
+        enabled: input.enabled ? 1 : 0,
+        version: 1,
+        createdAt: now,
+        updatedAt: now,
+      },
+    });
+    return toPrompt(created);
   } catch (error) {
     conflictIfDuplicateEnabled(error, input.stepId);
   }
-  return getPrompt(id);
 }
 
-export function updatePrompt(id: string, raw: unknown): Prompt {
-  const current = getPrompt(id);
+export async function updatePrompt(id: string, raw: unknown): Promise<Prompt> {
+  const current = await getPrompt(id);
   const input = validateInput(raw);
   // The version tracks changes that affect AI behavior (instructions, schema, step).
   const behaviorChanged =
@@ -144,43 +154,49 @@ export function updatePrompt(id: string, raw: unknown): Prompt {
     current.schemaFormat !== input.schemaFormat ||
     current.stepId !== input.stepId;
   try {
-    getDb()
-      .prepare(
-        `UPDATE prompts SET name = ?, description = ?, step_id = ?, content = ?, output_schema = ?, schema_format = ?,
-           enabled = ?, version = version + ?, updated_at = ? WHERE id = ?`,
-      )
-      .run(input.name, input.description, input.stepId, input.content, input.outputSchema, input.schemaFormat, input.enabled ? 1 : 0, behaviorChanged ? 1 : 0, nowIso(), id);
+    const updated = await prisma.prompt.update({
+      where: { id },
+      data: {
+        name: input.name,
+        description: input.description,
+        stepId: input.stepId,
+        content: input.content,
+        outputSchema: input.outputSchema,
+        schemaFormat: input.schemaFormat,
+        enabled: input.enabled ? 1 : 0,
+        version: { increment: behaviorChanged ? 1 : 0 },
+        updatedAt: nowIso(),
+      },
+    });
+    return toPrompt(updated);
   } catch (error) {
     conflictIfDuplicateEnabled(error, input.stepId);
   }
-  return getPrompt(id);
 }
 
-export function setPromptEnabled(id: string, enabled: boolean): Prompt {
-  const current = getPrompt(id);
+export async function setPromptEnabled(id: string, enabled: boolean): Promise<Prompt> {
+  const current = await getPrompt(id);
   try {
-    getDb().prepare("UPDATE prompts SET enabled = ?, updated_at = ? WHERE id = ?").run(enabled ? 1 : 0, nowIso(), id);
+    const updated = await prisma.prompt.update({ where: { id }, data: { enabled: enabled ? 1 : 0, updatedAt: nowIso() } });
+    return toPrompt(updated);
   } catch (error) {
     conflictIfDuplicateEnabled(error, current.stepId);
   }
-  return getPrompt(id);
 }
 
-export function deletePrompt(id: string): void {
-  const result = getDb().prepare("DELETE FROM prompts WHERE id = ?").run(id);
-  if (result.changes === 0) throw notFound("Prompt");
+export async function deletePrompt(id: string): Promise<void> {
+  const result = await prisma.prompt.deleteMany({ where: { id } });
+  if (result.count === 0) throw notFound("Prompt");
 }
 
 /**
  * The enabled prompt for a step, or a clear error explaining what is missing.
  * Used both for the pre-processing check and when a step executes.
  */
-export function getActivePromptForStep(stepId: string): Prompt {
+export async function getActivePromptForStep(stepId: string): Promise<Prompt> {
   const step = getStepInfo(stepId);
   const name = step?.name ?? stepId;
-  const rows = getDb()
-    .prepare("SELECT * FROM prompts WHERE step_id = ? ORDER BY enabled DESC, updated_at DESC")
-    .all(stepId) as unknown as PromptRow[];
+  const rows = await prisma.prompt.findMany({ where: { stepId }, orderBy: [{ enabled: "desc" }, { updatedAt: "desc" }] });
   if (rows.length === 0) {
     throw new AppError("PROMPT_MISSING", `No prompt is configured for “${name}”. Add one in Prompts.`, 422);
   }
@@ -203,34 +219,35 @@ export function snapshotPrompt(prompt: Prompt): PromptSnapshot {
 }
 
 /** Readiness of every registered step (used by the Resumes and Prompts screens). */
-export function getStepReadiness(): StepReadiness[] {
-  return listStepInfo().map((step) => {
-    try {
-      const prompt = getActivePromptForStep(step.id);
+export async function getStepReadiness(): Promise<StepReadiness[]> {
+  return Promise.all(
+    listStepInfo().map(async (step) => {
       try {
-        compileOutputSchema(prompt.outputSchema, prompt.schemaFormat);
+        const prompt = await getActivePromptForStep(step.id);
+        try {
+          compileOutputSchema(prompt.outputSchema, prompt.schemaFormat);
+        } catch (error) {
+          return {
+            ...step,
+            prompt: { id: prompt.id, name: prompt.name, enabled: true },
+            ready: false,
+            problem: error instanceof Error ? `Invalid expected output: ${error.message}` : "Invalid expected output.",
+          };
+        }
+        return { ...step, prompt: { id: prompt.id, name: prompt.name, enabled: true }, ready: true, problem: null };
       } catch (error) {
+        if (!(error instanceof AppError)) throw error;
+        const disabled =
+          error.code === "PROMPT_DISABLED"
+            ? await prisma.prompt.findFirst({ where: { stepId: step.id }, orderBy: { updatedAt: "desc" }, select: { id: true, name: true } })
+            : null;
         return {
           ...step,
-          prompt: { id: prompt.id, name: prompt.name, enabled: true },
+          prompt: disabled ? { id: disabled.id, name: disabled.name, enabled: false } : null,
           ready: false,
-          problem: error instanceof Error ? `Invalid expected output: ${error.message}` : "Invalid expected output.",
+          problem: error.message,
         };
       }
-      return { ...step, prompt: { id: prompt.id, name: prompt.name, enabled: true }, ready: true, problem: null };
-    } catch (error) {
-      if (!(error instanceof AppError)) throw error;
-      const disabled = error.code === "PROMPT_DISABLED"
-        ? (getDb().prepare("SELECT id, name FROM prompts WHERE step_id = ? ORDER BY updated_at DESC").get(step.id) as
-            | { id: string; name: string }
-            | undefined)
-        : undefined;
-      return {
-        ...step,
-        prompt: disabled ? { id: disabled.id, name: disabled.name, enabled: false } : null,
-        ready: false,
-        problem: error.message,
-      };
-    }
-  });
+    }),
+  );
 }

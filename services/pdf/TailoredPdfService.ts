@@ -17,10 +17,10 @@ function slug(value: string): string {
   );
 }
 
-function fileNameFor(processingId: string, type: DocumentType): string {
+async function fileNameFor(processingId: string, type: DocumentType): Promise<string> {
   let base = "application";
   try {
-    base = slug(getRun(processingId).jobTitle || "application");
+    base = slug((await getRun(processingId)).jobTitle || "application");
   } catch {
     // run not found: fall back to a generic name
   }
@@ -32,13 +32,13 @@ function fileNameFor(processingId: string, type: DocumentType): string {
  * store it for display/download. The JSON is passed to the component unchanged.
  */
 export async function renderAndStorePdf(processingId: string, type: DocumentType): Promise<GeneratedDocumentStatus> {
-  const jsonText = docs.getTailoredJson(processingId, type);
+  const jsonText = await docs.getTailoredJson(processingId, type);
   if (!jsonText || jsonText === "{}") {
     const label = type === "resume" ? "resume" : "cover letter";
     throw new AppError("NO_TAILORED_JSON", `The tailored ${label} has not been generated yet.`, 409);
   }
   const pdf = await generateTailoredPdf(type, parseJson(jsonText));
-  const fileName = fileNameFor(processingId, type);
-  docs.savePdf(processingId, type, new Uint8Array(pdf), fileName);
+  const fileName = await fileNameFor(processingId, type);
+  await docs.savePdf(processingId, type, new Uint8Array(pdf), fileName);
   return docs.getStatus(processingId, type);
 }

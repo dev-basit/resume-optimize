@@ -10,7 +10,7 @@ export const maxDuration = 300;
 export const POST = handle("api/processing/[id]/retry", async (_req: Request, ctx: RouteContext<"/api/processing/[id]/retry">) => {
   await requireProfile();
   const { id } = await ctx.params;
-  const run = retryProcessing(id);
+  const run = await retryProcessing(id);
   after(() => runPipeline(run.id));
   return json({ run }, 202);
 });

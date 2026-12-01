@@ -1,5 +1,5 @@
 import "server-only";
-import { DatabaseError } from "@/lib/database/db";
+import { isDatabaseUnavailable } from "@/lib/database/prisma";
 import { AppError } from "@/lib/errors";
 import { AIError } from "@/services/ai/errors";
 import { StepExecutionError } from "./types";
@@ -42,7 +42,7 @@ export function describeStepFailure(error: unknown, stepId: string): StepFailure
     console.warn(`[processing] step=${stepId} app_error=${inner.code}`);
     return { code: inner.code, message: inner.message, details: null };
   }
-  if (inner instanceof DatabaseError || (inner instanceof Error && /sqlite|database/i.test(inner.message))) {
+  if (isDatabaseUnavailable(inner)) {
     console.error(`[processing] step=${stepId} database_error:`, inner instanceof Error ? inner.message : inner);
     return { code: "DB_ERROR", message: "The step result could not be saved. Please try again.", details: null };
   }

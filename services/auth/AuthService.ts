@@ -1,7 +1,7 @@
 import "server-only";
 import { createHash, randomBytes } from "node:crypto";
 import { verifyPassword } from "@/lib/auth/password";
-import { getDb } from "@/lib/database/db";
+import { nowIso, prisma } from "@/lib/database/prisma";
 import { AppError } from "@/lib/errors";
 import { getCredentials, getProfile } from "@/services/profiles/ProfileService";
 import type { Profile } from "@/types/profile";
@@ -13,44 +13,47 @@ function tokenHash(token: string): string {
   return createHash("sha256").update(token).digest("hex");
 }
 
-export function createSession(profileId: string): string {
+export async function createSession(profileId: string): Promise<string> {
   const token = randomBytes(32).toString("base64url");
   const now = Date.now();
-  getDb()
-    .prepare("INSERT INTO sessions (id, profile_id, created_at, expires_at) VALUES (?, ?, ?, ?)")
-    .run(tokenHash(token), profileId, new Date(now).toISOString(), new Date(now + SESSION_TTL_MS).toISOString());
+  await prisma.session.create({
+    data: {
+      id: tokenHash(token),
+      profileId,
+      createdAt: new Date(now).toISOString(),
+      expiresAt: new Date(now + SESSION_TTL_MS).toISOString(),
+    },
+  });
   return token;
 }
 
-export function login(usernameRaw: unknown, passwordRaw: unknown): { token: string; profile: Profile } {
+export async function login(usernameRaw: unknown, passwordRaw: unknown): Promise<{ token: string; profile: Profile }> {
   const username = typeof usernameRaw === "string" ? usernameRaw.trim() : "";
   const password = typeof passwordRaw === "string" ? passwordRaw : "";
   const invalid = new AppError("INVALID_CREDENTIALS", "Incorrect username or password.", 401);
   if (!username || !password) throw invalid;
-  const credentials = getCredentials(username);
+  const credentials = await getCredentials(username);
   if (!credentials || !verifyPassword(password, credentials.passwordHash)) throw invalid;
-  const token = createSession(credentials.id);
-  return { token, profile: getProfile(credentials.id) };
+  const token = await createSession(credentials.id);
+  return { token, profile: await getProfile(credentials.id) };
 }
 
-export function getProfileByToken(token: string | undefined | null): Profile | null {
+export async function getProfileByToken(token: string | undefined | null): Promise<Profile | null> {
   if (!token) return null;
-  const row = getDb().prepare("SELECT profile_id, expires_at FROM sessions WHERE id = ?").get(tokenHash(token)) as
-    | { profile_id: string; expires_at: string }
-    | undefined;
+  const row = await prisma.session.findUnique({ where: { id: tokenHash(token) }, select: { profileId: true, expiresAt: true } });
   if (!row) return null;
-  if (new Date(row.expires_at).getTime() < Date.now()) {
-    destroySession(token);
+  if (new Date(row.expiresAt).getTime() < Date.now()) {
+    await destroySession(token);
     return null;
   }
   try {
-    return getProfile(row.profile_id);
+    return await getProfile(row.profileId);
   } catch {
     return null;
   }
 }
 
-export function destroySession(token: string | undefined | null): void {
+export async function destroySession(token: string | undefined | null): Promise<void> {
   if (!token) return;
-  getDb().prepare("DELETE FROM sessions WHERE id = ?").run(tokenHash(token));
+  await prisma.session.deleteMany({ where: { id: tokenHash(token) } });
 }

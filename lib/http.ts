@@ -1,6 +1,6 @@
 import "server-only";
 import { unstable_rethrow } from "next/navigation";
-import { DatabaseError } from "@/lib/database/db";
+import { isDatabaseUnavailable } from "@/lib/database/prisma";
 import { AppError } from "@/lib/errors";
 import { AIError } from "@/services/ai/errors";
 import { ResumeParseError } from "@/services/resume/ResumeParser";
@@ -44,8 +44,8 @@ export function toPublicError(error: unknown, context: string): PublicError {
     if (inner.status >= 500) console.error(`[${context}] app error code=${inner.code}`);
     return { code: inner.code, message: inner.message, status: inner.status, fields: inner.fields };
   }
-  if (inner instanceof DatabaseError) {
-    console.error(`[${context}] database error:`, inner.cause instanceof Error ? inner.cause.message : inner.message);
+  if (isDatabaseUnavailable(inner)) {
+    console.error(`[${context}] database error:`, inner instanceof Error ? inner.message : inner);
     return {
       code: "DB_ERROR",
       message: "The database is unavailable right now. Please try again shortly.",

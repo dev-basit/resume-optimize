@@ -61,11 +61,11 @@ Steps 3 and 4 produce **Part A** — the tailored JSON, stored verbatim — usin
 - **Expected output:** either a **JSON Schema** (sent to the model and used for validation) or an **example JSON** (its structure is enforced). Invalid responses get one automatic correction attempt; after that the step fails with the validation details.
 - **Adding a step:** create a `StepDefinition` in `services/processing/steps/` and register it in `services/processing/registry.ts`. The pipeline, UI and prompt editor pick it up automatically.
 
-Code: `services/processing/` (registry, pipeline, repository, steps), `services/prompts/PromptService.ts`, `services/resumes/ResumeService.ts`, `lib/database/` (SQLite connection + migrations), `lib/outputSchema.ts`, `lib/promptTemplate.ts`.
+Code: `services/processing/` (registry, pipeline, repository, steps), `services/prompts/PromptService.ts`, `services/resumes/ResumeService.ts`, `prisma/schema.prisma` + `lib/database/prisma.ts` (Prisma client), `lib/outputSchema.ts`, `lib/promptTemplate.ts`.
 
 ### Data
 
-Prompts, resumes and processing runs are stored in SQLite via Node's built-in `node:sqlite` (Node ≥ 22.13), at `DATABASE_PATH` (default `./data/app.db`, git-ignored). Migrations run automatically. **On hosts with an ephemeral disk (e.g. free tiers that sleep), attach a persistent disk and point `DATABASE_PATH` at it, or data is lost on restart.** API keys are never stored.
+Prompts, resumes, profiles, engineering domains and processing runs are stored in **PostgreSQL via Prisma ORM**. The data model lives in `prisma/schema.prisma` and the connection is read from `DATABASE_URL`. Apply the schema to a database with `npx prisma migrate deploy`; for a fresh database, seed the predefined engineering domains and a default `admin` / `admin` login with `npx prisma db seed`. API keys are never stored.
 
 ## How it works (Quick Generate)
 

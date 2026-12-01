@@ -1,7 +1,7 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { getDb, nowIso } from "@/lib/database/db";
+import { nowIso, prisma } from "@/lib/database/prisma";
 import { AppError, notFound } from "@/lib/errors";
 import { MAX_RESUME_CHARS, MIN_RESUME_CHARS, normalizeText, sanitizeFileName } from "@/lib/validation";
 import type { BaseResume, BaseResumeInput } from "@/types/resume";
@@ -16,12 +16,12 @@ interface ResumeRow {
   id: string;
   name: string;
   stack: string;
-  source_type: BaseResume["sourceType"];
-  source_file_name: string;
+  sourceType: string;
+  sourceFileName: string;
   content: string;
   active: number;
-  created_at: string;
-  updated_at: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 function toResume(row: ResumeRow): BaseResume {
@@ -29,12 +29,12 @@ function toResume(row: ResumeRow): BaseResume {
     id: row.id,
     name: row.name,
     stack: row.stack,
-    sourceType: row.source_type,
-    sourceFileName: row.source_file_name,
+    sourceType: row.sourceType as BaseResume["sourceType"],
+    sourceFileName: row.sourceFileName,
     content: row.content,
     active: row.active === 1,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
   };
 }
 
@@ -69,45 +69,60 @@ function validate(raw: unknown): BaseResumeInput {
   };
 }
 
-export function listResumes(options: { activeOnly?: boolean } = {}): BaseResume[] {
-  const sql = options.activeOnly
-    ? "SELECT * FROM resumes WHERE active = 1 ORDER BY name COLLATE NOCASE"
-    : "SELECT * FROM resumes ORDER BY active DESC, name COLLATE NOCASE";
-  return (getDb().prepare(sql).all() as unknown as ResumeRow[]).map(toResume);
+const byName = (a: BaseResume, b: BaseResume) => a.name.toLowerCase().localeCompare(b.name.toLowerCase());
+
+export async function listResumes(options: { activeOnly?: boolean } = {}): Promise<BaseResume[]> {
+  const rows = await prisma.resume.findMany(options.activeOnly ? { where: { active: 1 } } : undefined);
+  const resumes = rows.map(toResume);
+  // Preserve the original ordering: active first (when listing all), then name (case-insensitive).
+  resumes.sort(options.activeOnly ? byName : (a, b) => Number(b.active) - Number(a.active) || byName(a, b));
+  return resumes;
 }
 
-export function getResume(id: string): BaseResume {
-  const row = getDb().prepare("SELECT * FROM resumes WHERE id = ?").get(id) as ResumeRow | undefined;
+export async function getResume(id: string): Promise<BaseResume> {
+  const row = await prisma.resume.findUnique({ where: { id } });
   if (!row) throw notFound("Resume");
   return toResume(row);
 }
 
-export function createResume(raw: unknown): BaseResume {
+export async function createResume(raw: unknown): Promise<BaseResume> {
   const input = validate(raw);
-  const id = randomUUID();
   const now = nowIso();
-  getDb()
-    .prepare(
-      `INSERT INTO resumes (id, name, stack, source_type, source_file_name, content, active, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    )
-    .run(id, input.name, input.stack, input.sourceType, input.sourceFileName, input.content, input.active ? 1 : 0, now, now);
-  return getResume(id);
+  const created = await prisma.resume.create({
+    data: {
+      id: randomUUID(),
+      name: input.name,
+      stack: input.stack,
+      sourceType: input.sourceType,
+      sourceFileName: input.sourceFileName,
+      content: input.content,
+      active: input.active ? 1 : 0,
+      createdAt: now,
+      updatedAt: now,
+    },
+  });
+  return toResume(created);
 }
 
-export function updateResume(id: string, raw: unknown): BaseResume {
-  getResume(id); // 404 if missing
+export async function updateResume(id: string, raw: unknown): Promise<BaseResume> {
+  await getResume(id); // 404 if missing
   const input = validate(raw);
-  getDb()
-    .prepare(
-      `UPDATE resumes SET name = ?, stack = ?, source_type = ?, source_file_name = ?, content = ?, active = ?, updated_at = ?
-       WHERE id = ?`,
-    )
-    .run(input.name, input.stack, input.sourceType, input.sourceFileName, input.content, input.active ? 1 : 0, nowIso(), id);
-  return getResume(id);
+  const updated = await prisma.resume.update({
+    where: { id },
+    data: {
+      name: input.name,
+      stack: input.stack,
+      sourceType: input.sourceType,
+      sourceFileName: input.sourceFileName,
+      content: input.content,
+      active: input.active ? 1 : 0,
+      updatedAt: nowIso(),
+    },
+  });
+  return toResume(updated);
 }
 
-export function deleteResume(id: string): void {
-  const result = getDb().prepare("DELETE FROM resumes WHERE id = ?").run(id);
-  if (result.changes === 0) throw notFound("Resume");
+export async function deleteResume(id: string): Promise<void> {
+  const result = await prisma.resume.deleteMany({ where: { id } });
+  if (result.count === 0) throw notFound("Resume");
 }

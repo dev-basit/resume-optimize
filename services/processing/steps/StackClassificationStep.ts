@@ -37,8 +37,8 @@ export const StackClassificationStep: StepDefinition = {
 
   contract: StackClassificationContract,
 
-  execute(ctx) {
-    const availableResumes = listResumes({ activeOnly: true }).map((r) => ({
+  async execute(ctx) {
+    const availableResumes = (await listResumes({ activeOnly: true })).map((r) => ({
       id: r.id,
       name: r.name,
       stack: r.stack,
@@ -56,7 +56,7 @@ export const StackClassificationStep: StepDefinition = {
     );
   },
 
-  persist(db, processingId, output) {
-    saveStackClassification(db, processingId, output);
+  async persist(db, processingId, output) {
+    await saveStackClassification(db, processingId, output);
   },
 };

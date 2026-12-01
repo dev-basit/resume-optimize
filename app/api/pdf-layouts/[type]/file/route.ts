@@ -11,7 +11,7 @@ export const GET = handle("api/pdf-layouts/[type]/file", async (request: Request
   const { type } = await ctx.params;
   if (!isDocumentType(type)) throw new AppError("NOT_FOUND", "Unknown layout type.", 404);
 
-  const file = getLayoutFile(type);
+  const file = await getLayoutFile(type);
   if (!file) throw new AppError("NOT_FOUND", "No reference PDF has been uploaded for this type.", 404);
 
   const download = new URL(request.url).searchParams.get("download") === "1";

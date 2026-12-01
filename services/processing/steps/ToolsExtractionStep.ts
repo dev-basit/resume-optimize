@@ -34,7 +34,7 @@ export const ToolsExtractionStep: StepDefinition = {
     );
   },
 
-  persist(db, processingId, output) {
-    saveExtractedTools(db, processingId, output);
+  async persist(db, processingId, output) {
+    await saveExtractedTools(db, processingId, output);
   },
 };

@@ -11,7 +11,7 @@ export const maxDuration = 300;
 /** Recent runs plus whether processing can start (prompts + AI configuration). */
 export const GET = handle("api/processing", async () => {
   await requireProfile();
-  return json({ runs: listProcessing(), steps: getStepReadiness(), problems: checkPreconditions() });
+  return json({ runs: await listProcessing(), steps: await getStepReadiness(), problems: await checkPreconditions() });
 });
 
 /**
@@ -22,7 +22,7 @@ export const GET = handle("api/processing", async () => {
 export const POST = handle("api/processing", async (request: Request) => {
   const profile = await requireProfile();
   const body = (await readJson(request)) as { jobTitle?: unknown; jobDescription?: unknown; jobUrl?: unknown };
-  const run = startProcessing({
+  const run = await startProcessing({
     jobTitle: body?.jobTitle,
     jobDescription: body?.jobDescription,
     jobUrl: body?.jobUrl,

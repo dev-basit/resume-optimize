@@ -1,5 +1,5 @@
-import type { DatabaseSync } from "node:sqlite";
 import type { z } from "zod";
+import type { Db } from "@/lib/database/prisma";
 import type { AIProvider } from "@/types/ai";
 import type { StepInfo } from "@/types/processing";
 import type { PromptSnapshot } from "@/types/prompt";
@@ -48,7 +48,7 @@ export interface StepDefinition extends Omit<StepInfo, "outputContract"> {
    * the step completed, so results are never half-saved. Must be idempotent
    * (re-running the step replaces its previous records).
    */
-  persist?(db: DatabaseSync, processingId: string, output: unknown): void;
+  persist?(db: Db, processingId: string, output: unknown): void | Promise<void>;
 }
 
 /**

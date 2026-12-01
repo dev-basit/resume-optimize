@@ -38,13 +38,13 @@ export const TailoredCoverLetterStep: StepDefinition = {
     },
   ],
 
-  execute(ctx) {
+  async execute(ctx) {
     const step2 = ctx.previousOutputs[STACK_CLASSIFICATION_STEP_ID];
     const domain = engineeringDomainOf(step2);
     if (!domain) {
       throw new AppError("MISSING_DOMAIN", "Step 2 did not provide an engineering_domain to select a base cover letter.", 422);
     }
-    const base = resolveTemplateJson(domain, "cover_letter");
+    const base = await resolveTemplateJson(domain, "cover_letter");
     if (!base) {
       throw new AppError(
         "MISSING_BASE_TEMPLATE",
@@ -64,7 +64,7 @@ export const TailoredCoverLetterStep: StepDefinition = {
     );
   },
 
-  persist(db, processingId, output) {
-    upsertTailoredJson(db, processingId, "cover_letter", JSON.stringify(output ?? {}));
+  async persist(db, processingId, output) {
+    await upsertTailoredJson(db, processingId, "cover_letter", JSON.stringify(output ?? {}));
   },
 };
