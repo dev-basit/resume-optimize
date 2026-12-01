@@ -9,6 +9,10 @@ export interface StepContext {
   processingId: string;
   jobTitle: string;
   jobDescription: string;
+  /** Optional job posting URL saved with the run. */
+  jobUrl: string;
+  /** The signed-in profile's parsed centralized profile JSON (or {}). */
+  profileInfo: unknown;
   /** Validated outputs of earlier completed steps, keyed by step id. */
   previousOutputs: Readonly<Record<string, unknown>>;
   ai: AIProvider;

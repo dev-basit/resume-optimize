@@ -30,13 +30,18 @@ To add a provider (Anthropic, Gemini, …): implement `AIProvider` (`types/ai.ts
 
 ## Application structure
 
-The app has a sidebar with two modules:
+Sign in first. A default profile `admin` / `admin` is seeded on first run — change it (or add more) in **Profiles**. Logging out and switching profiles is done from the sidebar.
+
+The app has a sidebar with these modules:
 
 - **Resumes**
-  - **Processing** (`/dashboard`): paste a job description and click **Start Processing**. Registered steps run in order on the server; progress, results, raw AI responses, inputs and the prompt version used are saved per run and can be revisited from *Recent runs*. A failed run keeps earlier results and can be retried from the failed step.
+  - **Processing** (`/dashboard`): enter a job title, optional job URL, and paste a job description, then click **Start Processing**. Registered steps run in order on the server; progress, results, raw AI responses, inputs and the prompt version used are saved per run and can be revisited from *Recent runs*. A failed run keeps earlier results and can be retried from the failed step. The signed-in profile's centralized JSON feeds the tailoring steps.
   - **Base Resumes** (`/resumes`): multiple independent base resumes (name, stack label, extracted content, active flag). Active resumes are passed to the classification step.
   - **Quick Generate** (`/quick-generate`): the original one-click optimizer described below, unchanged.
 - **Prompts** (`/prompts`): create, edit, view, delete and enable or disable the AI prompts. Each prompt belongs to one processing step and only one prompt per step can be enabled. Nothing is seeded; processing won't start until every step has an enabled prompt.
+- **Profiles** (`/profiles`): each profile has a login and one centralized `profile_info_json` used for every tailored resume and cover letter. Updating it is reflected on the next generation/retry.
+- **Engineering Domains** (`/engineering-domains`): the twelve predefined domains are seeded. Each keeps one base resume JSON and one base cover letter JSON (distinguished by a `type`), selected automatically from Step 2's `engineering_domain`. The schema/keys are fixed by you; only content changes.
+- **PDF Layouts** (`/pdf-layouts`): upload one reference PDF for the resume and one for the cover letter, used only as a reference for layout, formatting and colors when PDFs are rendered from the fixed JSON.
 
 ### Processing pipeline
 
@@ -44,6 +49,10 @@ The app has a sidebar with two modules:
 | --- | --- | --- |
 | 1. Tools and Frameworks Extraction | `tools_extraction` | `{{JOB_TITLE}}`, `{{JOB_DESCRIPTION}}` |
 | 2. Resume / Stack Classification | `stack_classification` | `{{JOB_TITLE}}`, `{{JOB_DESCRIPTION}}`, `{{TOOLS_EXTRACTION}}` (Step 1 output), `{{AVAILABLE_RESUMES}}` (active resumes: id, name, stack) |
+| 3. Tailored Resume | `tailored_resume` | `{{BASE_RESUME_JSON}}` (domain base, auto-selected), `{{PROFILE_INFO_JSON}}`, `{{JOB_INFO_JSON}}` (Step 2 output) |
+| 4. Tailored Cover Letter | `tailored_cover_letter` | `{{BASE_COVER_LETTER_JSON}}` (domain base, auto-selected), `{{PROFILE_INFO_JSON}}`, `{{JOB_INFO_JSON}}` (Step 2 output), `{{TAILORED_RESUME_JSON}}` (Step 3 output) |
+
+Steps 3 and 4 produce **Part A** — the tailored JSON, stored verbatim — using the same OpenAI model and their own prompts, preserving the base JSON's schema and keys. **Part B** renders the PDF on demand from that stored JSON through `@react-pdf/renderer` (`services/pdf/TailoredDocumentPDF.tsx`) — no AI, content never modified — and the dashboard shows each PDF after its step with view/download buttons (also in the second column's header). The PDF layout is currently a schema-agnostic ATS scaffold, refined to match the uploaded reference PDFs once the fixed JSON schema is provided.
 
 - **Variables:** prompts reference variables as `{{NAME}}` (case-insensitive). Job title and description are entered on the Processing screen for each run. Variables a prompt doesn't reference are appended to the request automatically. Unknown placeholders are rejected when you save.
 - **Chaining steps:** `{{TOOLS_EXTRACTION}}` is replaced with Step 1's validated output exactly as returned (e.g. `{"job_extracted_tools": [{"name": "Python", "score": 98}, …]}`), so its shape is whatever Step 1's expected output defines. The Step 2 editor shows that shape under "What {{TOOLS_EXTRACTION}} contains".

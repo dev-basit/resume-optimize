@@ -19,6 +19,7 @@ import { ProcessingWorkflow } from "./ProcessingWorkflow";
 
 const DRAFT_KEY = "processing:jd-draft";
 const TITLE_DRAFT_KEY = "processing:title-draft";
+const URL_DRAFT_KEY = "processing:url-draft";
 const MAX_JOB_TITLE_CHARS = 200;
 const CURRENT_RUN_KEY = "processing:current-run";
 const POLL_MS = 1500;
@@ -69,6 +70,7 @@ const STATUS_DOT = {
 function Workspace() {
   const [jobTitle, setJobTitle] = useState(() => storageGet(TITLE_DRAFT_KEY));
   const [jobDescription, setJobDescription] = useState(() => storageGet(DRAFT_KEY));
+  const [jobUrl, setJobUrl] = useState(() => storageGet(URL_DRAFT_KEY));
   const [titleError, setTitleError] = useState<string | null>(null);
   const [currentRunId, setCurrentRunId] = useState<string | null>(() => storageGet(CURRENT_RUN_KEY) || null);
   const [run, setRun] = useState<ProcessingRun | null>(null);
@@ -146,6 +148,11 @@ function Workspace() {
     storageSet(TITLE_DRAFT_KEY, value);
   }
 
+  function updateUrl(value: string) {
+    setJobUrl(value);
+    storageSet(URL_DRAFT_KEY, value);
+  }
+
   /**
    * Start fresh: clear the job title and description, the selected run's
    * progress and results, and any messages. Recent runs (history) are kept and
@@ -154,6 +161,7 @@ function Workspace() {
   function resetWorkspace() {
     updateTitle("");
     updateDraft("");
+    updateUrl("");
     setValidation(null);
     setError(null);
     selectRun(null);
@@ -185,7 +193,7 @@ function Workspace() {
     try {
       const { run: created } = await request<{ run: ProcessingRun }>("/api/processing", {
         method: "POST",
-        body: { jobTitle: title, jobDescription: text },
+        body: { jobTitle: title, jobDescription: text, jobUrl: jobUrl.trim() },
       });
       setRun(created);
       selectRun(created.id);
@@ -312,6 +320,21 @@ function Workspace() {
                 aria-invalid={Boolean(titleError)}
               />
               <FieldError message={titleError ?? undefined} />
+              <div className="mt-3">
+                <label htmlFor="job-url" className={labelStyles}>
+                  Job URL <span className="font-normal text-zinc-400">(optional)</span>
+                </label>
+                <input
+                  id="job-url"
+                  type="url"
+                  inputMode="url"
+                  className={inputStyles}
+                  value={jobUrl}
+                  onChange={(e) => updateUrl(e.target.value)}
+                  placeholder="https://…"
+                  disabled={starting}
+                />
+              </div>
             </div>
           }
         />

@@ -48,7 +48,9 @@ function migrate(db: DatabaseSync) {
     if (applied.has(migration.version)) continue;
     db.exec("BEGIN");
     try {
-      db.exec(migration.sql);
+      if (migration.sql) db.exec(migration.sql);
+      // Optional JS step for data seeding that needs runtime code (e.g. hashing).
+      migration.run?.(db);
       db.prepare("INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)").run(
         migration.version,
         new Date().toISOString(),

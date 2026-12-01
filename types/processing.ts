@@ -57,6 +57,10 @@ export interface ProcessingRun {
   id: string;
   jobTitle: string;
   jobDescription: string;
+  /** Optional link to the job posting, saved with the run. */
+  jobUrl: string;
+  /** The profile whose centralized JSON is used for tailored generation. */
+  profileId: string | null;
   status: ProcessingStatus;
   currentStep: string | null;
   selectedResumeId: string | null;

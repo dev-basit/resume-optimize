@@ -1,6 +1,8 @@
 import "server-only";
 import { transaction } from "@/lib/database/db";
+import { parseJson } from "@/lib/jsonValue";
 import { getAIProvider } from "@/services/ai/AIService";
+import { getProfileInfoJson } from "@/services/profiles/ProfileService";
 import { describeStepFailure } from "./errors";
 import * as repo from "./ProcessingRepository";
 import { listSteps } from "./registry";
@@ -41,6 +43,8 @@ export async function runPipeline(processingId: string): Promise<void> {
 async function execute(processingId: string) {
   const run = repo.getRun(processingId);
   const ai = getAIProvider();
+  // Resolved once per run; updates to the profile JSON apply on the next run/retry.
+  const profileInfo = run.profileId ? parseJson(getProfileInfoJson(run.profileId)) : {};
   const previousOutputs: Record<string, unknown> = {};
 
   for (const step of listSteps()) {
@@ -59,6 +63,8 @@ async function execute(processingId: string) {
         processingId,
         jobTitle: run.jobTitle,
         jobDescription: run.jobDescription,
+        jobUrl: run.jobUrl,
+        profileInfo,
         previousOutputs: { ...previousOutputs },
         ai,
       });

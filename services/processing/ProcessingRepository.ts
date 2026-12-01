@@ -16,6 +16,8 @@ interface RunRow {
   id: string;
   job_title: string;
   job_description: string;
+  job_url: string;
+  profile_id: string | null;
   jd_hash: string;
   status: ProcessingRun["status"];
   current_step: string | null;
@@ -81,6 +83,8 @@ function jobTitleHint(jd: string): string {
 export function createRun(
   jobTitle: string,
   jobDescription: string,
+  jobUrl: string,
+  profileId: string | null,
   jdHash: string,
   steps: { id: string; order: number }[],
 ): { id: string; duplicateOf: null } | { id: null; duplicateOf: string } {
@@ -96,9 +100,9 @@ export function createRun(
     const id = randomUUID();
     const now = nowIso();
     db.prepare(
-      `INSERT INTO processing_runs (id, job_title, job_description, jd_hash, status, current_step, created_at, updated_at)
-       VALUES (?, ?, ?, ?, 'running', ?, ?, ?)`,
-    ).run(id, jobTitle, jobDescription, jdHash, steps[0]?.id ?? null, now, now);
+      `INSERT INTO processing_runs (id, job_title, job_description, job_url, profile_id, jd_hash, status, current_step, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, 'running', ?, ?, ?)`,
+    ).run(id, jobTitle, jobDescription, jobUrl, profileId, jdHash, steps[0]?.id ?? null, now, now);
     const insertStep = db.prepare(
       `INSERT INTO step_runs (id, processing_id, step_id, step_order, status, created_at, updated_at)
        VALUES (?, ?, ?, ?, 'pending', ?, ?)`,
@@ -119,6 +123,8 @@ export function getRun(id: string): ProcessingRun {
     id: row.id,
     jobTitle: row.job_title,
     jobDescription: row.job_description,
+    jobUrl: row.job_url,
+    profileId: row.profile_id,
     status: row.status,
     currentStep: row.current_step,
     selectedResumeId: row.selected_resume_id,

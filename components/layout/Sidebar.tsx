@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { cx } from "@/components/resume/ui";
 
 interface NavItem {
@@ -38,6 +38,21 @@ const NAV: NavItem[] = [
     icon: (
       <path strokeLinecap="round" strokeLinejoin="round" d="M8 9h8M8 13h5m-7 7 3-3h9a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2" />
     ),
+  },
+  {
+    href: "/profiles",
+    label: "Profiles",
+    icon: <path strokeLinecap="round" strokeLinejoin="round" d="M15.5 8.5a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0ZM4.5 19.5a7.5 7.5 0 0 1 15 0" />,
+  },
+  {
+    href: "/engineering-domains",
+    label: "Engineering Domains",
+    icon: <path strokeLinecap="round" strokeLinejoin="round" d="M4 5h6v6H4zM14 5h6v6h-6zM4 15h6v6H4zM14 15h6v6h-6z" />,
+  },
+  {
+    href: "/pdf-layouts",
+    label: "PDF Layouts",
+    icon: <path strokeLinecap="round" strokeLinejoin="round" d="M7 3h7l5 5v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Zm7 0v5h5M9 14h6M9 17.5h4" />,
   },
 ];
 
@@ -131,6 +146,61 @@ function Brand({ collapsed = false }: { collapsed?: boolean }) {
   );
 }
 
+function Logout({ collapsed = false, username }: { collapsed?: boolean; username: string | null }) {
+  const [busy, setBusy] = useState(false);
+  async function logout() {
+    setBusy(true);
+    try {
+      await fetch("/api/auth/logout", { method: "POST" });
+    } catch {
+      // Navigate to login regardless of the network result.
+    }
+    window.location.href = "/login";
+  }
+  return (
+    <button
+      type="button"
+      onClick={logout}
+      disabled={busy}
+      title={username ? `Log out (${username})` : "Log out"}
+      className="flex w-full items-center gap-3 whitespace-nowrap rounded-xl px-3 py-2 text-sm font-medium text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-900 disabled:opacity-60 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+    >
+      <svg className="size-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden>
+        <path strokeLinecap="round" strokeLinejoin="round" d="M15 12H3m0 0 4-4m-4 4 4 4M12 4h5a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-5" />
+      </svg>
+      <span className={collapsed ? COLLAPSED_LABEL : undefined}>
+        {busy ? "Logging out…" : username ? `Log out · ${username}` : "Log out"}
+      </span>
+    </button>
+  );
+}
+
+/** Reads the signed-in profile; redirects to /login if the session is invalid. */
+function useUsername(): string | null {
+  const [username, setUsername] = useState<string | null>(null);
+  useEffect(() => {
+    let active = true;
+    fetch("/api/auth/me", { cache: "no-store" })
+      .then((response) => {
+        if (response.status === 401) {
+          window.location.href = "/login";
+          return null;
+        }
+        return response.ok ? response.json() : null;
+      })
+      .then((data) => {
+        if (active && data?.profile?.username) setUsername(data.profile.username);
+      })
+      .catch(() => {
+        // Leave the label blank; data access stays protected server-side.
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+  return username;
+}
+
 /**
  * Large screens: a persistent sidebar that can be collapsed to icons (the choice
  * is remembered). While collapsed it expands over the page on hover or keyboard
@@ -141,6 +211,7 @@ export function Sidebar() {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const collapsed = useSyncExternalStore(subscribeCollapsed, readCollapsed, () => true);
+  const username = useUsername();
 
   return (
     <>
@@ -164,25 +235,28 @@ export function Sidebar() {
           </div>
           <NavLinks pathname={pathname} collapsed={collapsed} />
 
-          <button
-            type="button"
-            onClick={() => writeCollapsed(!collapsed)}
-            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-            title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-            className="mt-auto flex items-center gap-3 whitespace-nowrap rounded-xl px-3 py-2 text-sm font-medium text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
-          >
-            <svg
-              className={cx("size-5 shrink-0 transition-transform", collapsed && "rotate-180")}
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.7"
-              aria-hidden
+          <div className="mt-auto space-y-1 border-t border-zinc-200 pt-2 dark:border-zinc-800">
+            <Logout collapsed={collapsed} username={username} />
+            <button
+              type="button"
+              onClick={() => writeCollapsed(!collapsed)}
+              aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+              title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+              className="flex w-full items-center gap-3 whitespace-nowrap rounded-xl px-3 py-2 text-sm font-medium text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
             >
-              <path strokeLinecap="round" strokeLinejoin="round" d="M4 4v16M15 7l-5 5 5 5M10 12h10" />
-            </svg>
-            <span className={collapsed ? COLLAPSED_LABEL : undefined}>{collapsed ? "Expand sidebar" : "Collapse sidebar"}</span>
-          </button>
+              <svg
+                className={cx("size-5 shrink-0 transition-transform", collapsed && "rotate-180")}
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.7"
+                aria-hidden
+              >
+                <path strokeLinecap="round" strokeLinejoin="round" d="M4 4v16M15 7l-5 5 5 5M10 12h10" />
+              </svg>
+              <span className={collapsed ? COLLAPSED_LABEL : undefined}>{collapsed ? "Expand sidebar" : "Collapse sidebar"}</span>
+            </button>
+          </div>
         </div>
       </aside>
 
@@ -214,6 +288,9 @@ export function Sidebar() {
               </button>
             </div>
             <NavLinks pathname={pathname} onNavigate={() => setOpen(false)} />
+            <div className="mt-4 border-t border-zinc-200 pt-3 dark:border-zinc-800">
+              <Logout username={username} />
+            </div>
           </div>
         </div>
       ) : null}

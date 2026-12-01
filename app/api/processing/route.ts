@@ -1,4 +1,5 @@
 import { after } from "next/server";
+import { requireProfile } from "@/lib/auth/session";
 import { handle, json, readJson } from "@/lib/http";
 import { getStepReadiness } from "@/services/prompts/PromptService";
 import { runPipeline } from "@/services/processing/ProcessingPipeline";
@@ -8,17 +9,25 @@ import { checkPreconditions, listProcessing, startProcessing } from "@/services/
 export const maxDuration = 300;
 
 /** Recent runs plus whether processing can start (prompts + AI configuration). */
-export const GET = handle("api/processing", () =>
-  json({ runs: listProcessing(), steps: getStepReadiness(), problems: checkPreconditions() }),
-);
+export const GET = handle("api/processing", async () => {
+  await requireProfile();
+  return json({ runs: listProcessing(), steps: getStepReadiness(), problems: checkPreconditions() });
+});
 
 /**
- * Start processing { jobTitle, jobDescription }. Returns the created run immediately and
- * executes the steps in the background; poll GET /api/processing/[id].
+ * Start processing { jobTitle, jobDescription, jobUrl }. The run is linked to the
+ * signed-in profile (its centralized JSON feeds Steps 3 and 4). Returns the
+ * created run immediately and executes the steps in the background.
  */
 export const POST = handle("api/processing", async (request: Request) => {
-  const body = (await readJson(request)) as { jobTitle?: unknown; jobDescription?: unknown };
-  const run = startProcessing({ jobTitle: body?.jobTitle, jobDescription: body?.jobDescription });
+  const profile = await requireProfile();
+  const body = (await readJson(request)) as { jobTitle?: unknown; jobDescription?: unknown; jobUrl?: unknown };
+  const run = startProcessing({
+    jobTitle: body?.jobTitle,
+    jobDescription: body?.jobDescription,
+    jobUrl: body?.jobUrl,
+    profileId: profile.id,
+  });
   after(() => runPipeline(run.id));
   return json({ run }, 202);
 });

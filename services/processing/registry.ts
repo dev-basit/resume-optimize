@@ -2,6 +2,8 @@ import "server-only";
 import { z } from "zod";
 import type { StepInfo } from "@/types/processing";
 import { StackClassificationStep } from "./steps/StackClassificationStep";
+import { TailoredCoverLetterStep } from "./steps/TailoredCoverLetterStep";
+import { TailoredResumeStep } from "./steps/TailoredResumeStep";
 import { ToolsExtractionStep } from "./steps/ToolsExtractionStep";
 import type { StepDefinition } from "./types";
 
@@ -10,7 +12,12 @@ import type { StepDefinition } from "./types";
  * ./steps implementing StepDefinition and add it here. The pipeline, UI, and
  * Prompt Management pick it up automatically.
  */
-const STEPS: StepDefinition[] = [ToolsExtractionStep, StackClassificationStep].sort((a, b) => a.order - b.order);
+const STEPS: StepDefinition[] = [
+  ToolsExtractionStep,
+  StackClassificationStep,
+  TailoredResumeStep,
+  TailoredCoverLetterStep,
+].sort((a, b) => a.order - b.order);
 
 // Fail fast on registry mistakes (duplicate ids, dependencies out of order).
 (() => {

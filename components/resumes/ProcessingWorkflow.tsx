@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Alert, Spinner, buttonStyles } from "@/components/resume/ui";
 import type { ProcessingRun } from "@/types/processing";
+import { DocumentHeaderButtons, GeneratedDocumentsPanel, useGeneratedDocuments } from "./GeneratedDocuments";
 import { JobResultsPanel } from "./JobResultsPanel";
 import { ProcessingStep } from "./ProcessingStep";
 
@@ -28,6 +29,7 @@ export function ProcessingWorkflow({
 }) {
   const [showJd, setShowJd] = useState(false);
   const completed = run.steps.filter((s) => s.status === "completed").length;
+  const generated = useGeneratedDocuments(run);
 
   return (
     <section aria-label="Processing workflow" className="space-y-4">
@@ -42,7 +44,9 @@ export function ProcessingWorkflow({
             {completed} of {run.steps.length} steps completed · ID {run.id.slice(0, 8)}
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          {/* Download buttons for the generated PDFs, in the second-column header. */}
+          <DocumentHeaderButtons state={generated} />
           <button type="button" className={buttonStyles.ghost} onClick={() => setShowJd((v) => !v)} aria-expanded={showJd}>
             {showJd ? "Hide job information" : "Submitted job information"}
           </button>
@@ -77,6 +81,9 @@ export function ProcessingWorkflow({
           <ProcessingStep key={`${step.id}-${step.status}`} step={step} isLast={i === run.steps.length - 1} />
         ))}
       </ol>
+
+      {/* Generated resume / cover letter PDFs (Part B) after the steps. */}
+      <GeneratedDocumentsPanel state={generated} />
 
       {showResults ? <JobResultsPanel run={run} /> : null}
 

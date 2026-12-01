@@ -58,6 +58,7 @@ function validateJobDescription(raw: unknown): string {
 }
 
 const MAX_JOB_TITLE_CHARS = 200;
+const MAX_JOB_URL_CHARS = 2000;
 
 function validateJobTitle(raw: unknown): string {
   const title = typeof raw === "string" ? raw.replace(/\s+/g, " ").trim() : "";
@@ -69,18 +70,36 @@ function validateJobTitle(raw: unknown): string {
   return title;
 }
 
+function validateJobUrl(raw: unknown): string {
+  const url = typeof raw === "string" ? raw.trim() : "";
+  if (!url) return "";
+  if (url.length > MAX_JOB_URL_CHARS) {
+    throw new AppError("VALIDATION_ERROR", "The job URL is too long.", 400, { jobUrl: "The job URL is too long." });
+  }
+  return url;
+}
+
 /** Create a processing run. The caller schedules runPipeline(id). */
-export function startProcessing(input: { jobTitle?: unknown; jobDescription?: unknown }): ProcessingRun {
+export function startProcessing(input: {
+  jobTitle?: unknown;
+  jobDescription?: unknown;
+  jobUrl?: unknown;
+  profileId?: string | null;
+}): ProcessingRun {
   const jobTitle = validateJobTitle(input.jobTitle);
   const jobDescription = validateJobDescription(input.jobDescription);
+  const jobUrl = validateJobUrl(input.jobUrl);
+  const profileId = input.profileId ?? null;
   assertReady();
   repo.recoverStaleRuns();
 
-  // Same title + description already processing => duplicate request.
-  const hash = createHash("sha256").update(`${jobTitle}\n${jobDescription}`).digest("hex");
+  // Same profile + title + description already processing => duplicate request.
+  const hash = createHash("sha256").update(`${profileId ?? ""}\n${jobTitle}\n${jobDescription}`).digest("hex");
   const created = repo.createRun(
     jobTitle,
     jobDescription,
+    jobUrl,
+    profileId,
     hash,
     listSteps().map((s) => ({ id: s.id, order: s.order })),
   );

@@ -1,4 +1,5 @@
 import "server-only";
+import { unstable_rethrow } from "next/navigation";
 import { DatabaseError } from "@/lib/database/db";
 import { AppError } from "@/lib/errors";
 import { AIError } from "@/services/ai/errors";
@@ -93,6 +94,9 @@ export function handle<Args extends unknown[]>(
     try {
       return await handler(...args);
     } catch (error) {
+      // Let Next's internal control-flow signals (dynamic bail-out during
+      // prerender, redirect, notFound) propagate instead of logging them.
+      unstable_rethrow(error);
       const e = toPublicError(error, context);
       return jsonError(e.code, e.message, e.status, e.fields);
     }
