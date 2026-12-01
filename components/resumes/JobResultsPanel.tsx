@@ -103,7 +103,7 @@ export function JobResultsPanel({ run }: { run: ProcessingRun }) {
                             <Chip tone="success">{s.resumeName ?? "Base resume"}</Chip>
                           ) : (
                             <Link
-                              href="/resumes/library"
+                              href="/resumes"
                               className="text-xs text-zinc-500 underline-offset-2 hover:underline dark:text-zinc-400"
                               title="No base resume with this stack label"
                             >

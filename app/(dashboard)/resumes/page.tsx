@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
-import { ProcessingWorkspace } from "@/components/resumes/ProcessingWorkspace";
+import { ResumeLibrary } from "@/components/resumes/ResumeLibrary";
 
-export const metadata: Metadata = { title: "Resume Processing · Resume Optimizer" };
+export const metadata: Metadata = { title: "Base Resumes · Resume Optimizer" };
 
-export default function ResumesPage() {
-  return <ProcessingWorkspace />;
+export default function ResumeLibraryPage() {
+  return <ResumeLibrary />;
 }

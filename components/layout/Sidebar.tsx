@@ -9,26 +9,26 @@ interface NavItem {
   href: string;
   label: string;
   icon: ReactNode;
-  /** Only highlight on this exact path (e.g. /resumes shouldn't match /resumes/library). */
+  /** Only highlight on this exact path, not on longer paths beneath it. */
   exact?: boolean;
 }
 
 const NAV: NavItem[] = [
   {
-    href: "/resumes",
-    label: "Processing",
+    href: "/dashboard",
+    label: "Generate",
     exact: true,
     icon: <path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M4 12h10M4 18h7m9-4-4 4-2-2" />,
   },
   {
-    href: "/resumes/library",
-    label: "Base Resumes",
+    href: "/resumes",
+    label: "Resumes",
     icon: (
       <path strokeLinecap="round" strokeLinejoin="round" d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Zm0 0v5h5M9 13h6M9 17h4" />
     ),
   },
   {
-    href: "/resumes/quick-generate",
+    href: "/quick-generate",
     label: "Quick Generate",
     icon: <path strokeLinecap="round" strokeLinejoin="round" d="M13 3 4 14h7l-1 7 9-11h-7l1-7Z" />,
   },
@@ -118,7 +118,7 @@ function NavLinks({
 
 function Brand({ collapsed = false }: { collapsed?: boolean }) {
   return (
-    <Link href="/resumes" className="flex items-center gap-2.5 whitespace-nowrap">
+    <Link href="/dashboard" className="flex items-center gap-2.5 whitespace-nowrap">
       <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-indigo-600 text-white">
         <svg className="size-4.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden>
           <path strokeLinecap="round" strokeLinejoin="round" d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Zm0 0v5h5M9 13h6M9 17h4" />

@@ -33,9 +33,9 @@ To add a provider (Anthropic, Gemini, …): implement `AIProvider` (`types/ai.ts
 The app has a sidebar with two modules:
 
 - **Resumes**
-  - **Processing** (`/resumes`): paste a job description and click **Start Processing**. Registered steps run in order on the server; progress, results, raw AI responses, inputs and the prompt version used are saved per run and can be revisited from *Recent runs*. A failed run keeps earlier results and can be retried from the failed step.
-  - **Base Resumes** (`/resumes/library`): multiple independent base resumes (name, stack label, extracted content, active flag). Active resumes are passed to the classification step.
-  - **Quick Generate** (`/resumes/quick-generate`): the original one-click optimizer described below, unchanged.
+  - **Processing** (`/dashboard`): paste a job description and click **Start Processing**. Registered steps run in order on the server; progress, results, raw AI responses, inputs and the prompt version used are saved per run and can be revisited from *Recent runs*. A failed run keeps earlier results and can be retried from the failed step.
+  - **Base Resumes** (`/resumes`): multiple independent base resumes (name, stack label, extracted content, active flag). Active resumes are passed to the classification step.
+  - **Quick Generate** (`/quick-generate`): the original one-click optimizer described below, unchanged.
 - **Prompts** (`/prompts`): create, edit, view, delete and enable or disable the AI prompts. Each prompt belongs to one processing step and only one prompt per step can be enabled. Nothing is seeded; processing won't start until every step has an enabled prompt.
 
 ### Processing pipeline
