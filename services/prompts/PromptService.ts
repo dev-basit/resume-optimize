@@ -52,7 +52,7 @@ export const PromptInputSchema = z.object({
     .string()
     .trim()
     .min(1, "Prompt instructions are required.")
-    .max(50_000, "Prompt instructions are too long (max 50,000 characters)."),
+    .max(60_000, "Prompt instructions are too long (max 60,000 characters)."),
   outputSchema: z.string().max(50_000, "Expected output is too long (max 50,000 characters).").default(""),
   schemaFormat: z.enum(["json_schema", "example", "none"]).default("none"),
   enabled: z.boolean().default(true),
