@@ -1,8 +1,25 @@
 @import "tailwindcss";
 
+/*
+ * Dark mode is driven by the `dark` class on <html>, not the OS preference, so
+ * each user's saved theme (stored in the database) controls the whole app. The
+ * class is written into the server-rendered HTML from the user's preference, so
+ * the correct theme paints on first load with no flicker. See ThemeProvider.
+ */
+@custom-variant dark (&:where(.dark, .dark *));
+
 :root {
   --background: #ffffff;
   --foreground: #171717;
+  /* Native form controls and scrollbars match the light theme. */
+  color-scheme: light;
+}
+
+.dark {
+  --background: #0a0a0a;
+  --foreground: #ededed;
+  /* Native form controls and scrollbars match the dark theme. */
+  color-scheme: dark;
 }
 
 @theme inline {
@@ -10,15 +27,6 @@
   --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-    /* Native form controls and scrollbars match the dark theme. */
-    color-scheme: dark;
-  }
 }
 
 body {

@@ -4,23 +4,30 @@ import { hashPassword } from "@/lib/auth/password";
 import { isUniqueViolation, nowIso, prisma } from "@/lib/database/prisma";
 import { AppError, notFound } from "@/lib/errors";
 import { normalizeJsonText, parseJson } from "@/lib/jsonValue";
-import type { Profile } from "@/types/profile";
+import type { Profile, ThemePreference } from "@/types/profile";
 
 interface ProfileRow {
   id: string;
   username: string;
   profileInfoJson: string;
+  themePreference: string | null;
   createdAt: string;
   updatedAt: string;
 }
 
 const MAX_JSON_CHARS = 200_000;
 
+/** Narrow a stored theme value to the supported set; anything else is "not chosen". */
+function toThemePreference(value: string | null): ThemePreference | null {
+  return value === "dark" || value === "light" ? value : null;
+}
+
 function toProfile(row: ProfileRow): Profile {
   return {
     id: row.id,
     username: row.username,
     profileInfo: parseJson(row.profileInfoJson),
+    themePreference: toThemePreference(row.themePreference),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -84,6 +91,23 @@ export async function getCredentials(username: string): Promise<{ id: string; pa
 export async function getProfileInfoJson(id: string): Promise<string> {
   const row = await prisma.profile.findUnique({ where: { id }, select: { profileInfoJson: true } });
   return row?.profileInfoJson ?? "{}";
+}
+
+/** The saved UI theme for a profile, or null if it has never been chosen. */
+export async function getThemePreference(id: string): Promise<ThemePreference | null> {
+  const row = await prisma.profile.findUnique({ where: { id }, select: { themePreference: true } });
+  return toThemePreference(row?.themePreference ?? null);
+}
+
+/** Persist the signed-in user's own theme choice (validated to 'dark' | 'light'). */
+export async function updateThemePreference(id: string, raw: unknown): Promise<ThemePreference> {
+  const theme = toThemePreference(typeof raw === "string" ? raw : null);
+  if (!theme) {
+    throw new AppError("VALIDATION_ERROR", 'Theme must be "dark" or "light".', 400, { theme: "Choose dark or light." });
+  }
+  const result = await prisma.profile.updateMany({ where: { id }, data: { themePreference: theme, updatedAt: nowIso() } });
+  if (result.count === 0) throw notFound("Profile");
+  return theme;
 }
 
 export async function createProfile(raw: unknown): Promise<Profile> {

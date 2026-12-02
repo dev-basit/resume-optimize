@@ -133,12 +133,17 @@ model JobResumeStack {
 }
 
 model Profile {
-  id              String @id
+  id              String  @id
   username        String
-  passwordHash    String @map("password_hash")
-  profileInfoJson String @default("{}") @map("profile_info_json")
-  createdAt       String @map("created_at")
-  updatedAt       String @map("updated_at")
+  passwordHash    String  @map("password_hash")
+  profileInfoJson String  @default("{}") @map("profile_info_json")
+  // Per-user UI theme. NULL until the user makes their first choice (which
+  // triggers the first-time selection modal); then 'dark' or 'light'. A CHECK
+  // constraint enforcing those values lives in the migration SQL (Prisma cannot
+  // express it in the schema).
+  themePreference String? @map("theme_preference")
+  createdAt       String  @map("created_at")
+  updatedAt       String  @map("updated_at")
 
   sessions       Session[]
   processingRuns ProcessingRun[]

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { cx } from "@/components/resume/ui";
+import { ThemeToggle } from "@/components/theme/ThemeToggle";
 
 interface NavItem {
   href: string;
@@ -236,6 +237,7 @@ export function Sidebar() {
           <NavLinks pathname={pathname} collapsed={collapsed} />
 
           <div className="mt-auto space-y-1 border-t border-zinc-200 pt-2 dark:border-zinc-800">
+            <ThemeToggle collapsed={collapsed} labelClassName={COLLAPSED_LABEL} />
             <Logout collapsed={collapsed} username={username} />
             <button
               type="button"
@@ -288,7 +290,8 @@ export function Sidebar() {
               </button>
             </div>
             <NavLinks pathname={pathname} onNavigate={() => setOpen(false)} />
-            <div className="mt-4 border-t border-zinc-200 pt-3 dark:border-zinc-800">
+            <div className="mt-4 space-y-1 border-t border-zinc-200 pt-3 dark:border-zinc-800">
+              <ThemeToggle />
               <Logout username={username} />
             </div>
           </div>
