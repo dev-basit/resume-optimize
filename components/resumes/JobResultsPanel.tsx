@@ -42,7 +42,6 @@ export function JobResultsPanel({ run }: { run: ProcessingRun }) {
   return (
     <section aria-label="Job results" className="@container rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
       <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-50">Job results</h3>
-      <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">Saved for this job. Complete JSON responses are available under each step.</p>
 
       {toolsStep?.status === "completed" ? (
         <div className="mt-4">
