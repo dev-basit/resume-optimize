@@ -5,14 +5,20 @@ import * as docs from "@/services/processing/GeneratedDocumentRepository";
 import type { DocumentType, GeneratedDocumentStatus } from "@/types/documents";
 import { generateTailoredPdf } from "./TailoredDocumentPDF";
 
-/** Lowercase, hyphenated token for a file name (empty if nothing usable). */
-function slug(value: string): string {
+/**
+ * Capitalized, space-separated words for a file name part (empty if nothing
+ * usable). Strips characters unsafe in file names; the first letter of each word
+ * is upper-cased while the rest is kept (so acronyms like "AI"/"ERP" survive).
+ */
+function titleCaseWords(value: string): string {
   return value
+    .replace(/[\\/:*?"<>|]+/g, " ")
+    .replace(/\s+/g, " ")
     .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 60);
+    .split(" ")
+    .map((w) => (w ? w[0].toUpperCase() + w.slice(1) : w))
+    .join(" ")
+    .slice(0, 80);
 }
 
 function asString(value: unknown): string {
@@ -33,12 +39,12 @@ function nameAndTitle(type: DocumentType, data: unknown): { name: string; title:
   return { name: asString(obj.Name), title: asString(obj.Title) };
 }
 
-/** Download file name: <name>-<title>-<resume|cover-letter>.pdf, from the tailored JSON. */
+/** Download file name: "<Name> - <Resume|Cover-Letter> - <Title>.pdf", from the tailored JSON. */
 function fileNameFor(type: DocumentType, data: unknown): string {
   const { name, title } = nameAndTitle(type, data);
-  const kind = type === "resume" ? "resume" : "cover-letter";
-  const base = [slug(name), slug(title)].filter(Boolean).join("-") || "application";
-  return `${base}-${kind}.pdf`;
+  const kind = type === "resume" ? "Resume" : "Cover-Letter";
+  const parts = [titleCaseWords(name), kind, titleCaseWords(title)].filter(Boolean);
+  return `${parts.join(" - ")}.pdf`;
 }
 
 /**
