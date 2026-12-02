@@ -182,6 +182,8 @@ function Workspace() {
   }
 
   const isProcessing = run?.status === "running" || run?.status === "pending";
+  /** True once the selected run's data has loaded (so columns 2 and 3 show it). */
+  const selectedLoaded = !!run && run.id === currentRunId;
 
   async function start() {
     if (startingRef.current || isProcessing) return; // no duplicate submissions
@@ -368,11 +370,17 @@ function Workspace() {
                       r.id === currentRunId ? "bg-indigo-50 dark:bg-indigo-950/50" : "hover:bg-zinc-100 dark:hover:bg-zinc-800",
                     )}
                   >
-                    <span className={cx("mt-1.5 size-2 shrink-0 rounded-full", STATUS_DOT[r.status])} aria-hidden />
+                    {r.id === currentRunId && !selectedLoaded ? (
+                      <Spinner className="mt-0.5 size-3.5 shrink-0 text-indigo-600 dark:text-indigo-400" />
+                    ) : (
+                      <span className={cx("mt-1.5 size-2 shrink-0 rounded-full", STATUS_DOT[r.status])} aria-hidden />
+                    )}
                     <span className="min-w-0">
                       <span className="block truncate text-sm text-zinc-800 dark:text-zinc-200">{r.jobTitleHint || "Untitled job"}</span>
                       <span className="block text-xs text-zinc-500 dark:text-zinc-400">
-                        {r.status} · {new Date(r.createdAt).toLocaleString([], { dateStyle: "short", timeStyle: "short" })}
+                        {r.id === currentRunId && !selectedLoaded
+                          ? "Loading…"
+                          : `${r.status} · ${new Date(r.createdAt).toLocaleString([], { dateStyle: "short", timeStyle: "short" })}`}
                       </span>
                     </span>
                   </button>
@@ -417,7 +425,7 @@ function Workspace() {
         {/* Column 2: run header, steps, retry, submitted job information */}
         <div className="min-w-0 space-y-4 [scrollbar-width:thin] xl:min-h-0 xl:overflow-y-auto xl:pr-1">
           {setupAlert}
-          {run ? (
+          {run && selectedLoaded ? (
             <div className="rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm sm:p-5 xl:min-h-full dark:border-zinc-800 dark:bg-zinc-900">
               <ProcessingWorkflow run={run} onRetry={retry} retrying={retrying} showResults={false} />
             </div>
@@ -433,9 +441,9 @@ function Workspace() {
 
         {/* Column 3: saved job results */}
         <div className="mt-4 min-w-0 [scrollbar-width:thin] xl:mt-0 xl:min-h-0 xl:overflow-y-auto xl:pr-1">
-          {run && hasJobResults(run) ? (
+          {run && selectedLoaded && hasJobResults(run) ? (
             <JobResultsPanel run={run} />
-          ) : !run && currentRunId ? (
+          ) : currentRunId && !selectedLoaded ? (
             <JobResultsSkeleton />
           ) : (
             <Placeholder
