@@ -1,158 +1,483 @@
 import "server-only";
-import { Document, Page, StyleSheet, Text, View, renderToBuffer } from "@react-pdf/renderer";
+import { Document, Link, Page, StyleSheet, Text, View, renderToBuffer } from "@react-pdf/renderer";
 import type { ReactNode } from "react";
 import type { DocumentType } from "@/types/documents";
-import { PDF_FONT_FAMILY, getPageSize, registerPdfFonts, serializeRender } from "./fonts";
+import { PDF_FONT_FAMILY, registerPdfFonts, serializeRender } from "./fonts";
 
 /**
- * Dedicated, deterministic PDF component for tailored resumes and cover letters.
- * It renders the tailored JSON (produced by Step 3 / Step 4) through the NPM
- * package only — no AI is involved and the JSON is never modified here.
+ * Deterministic PDF renderer for tailored resumes and cover letters. It renders
+ * the tailored JSON (Step 3 / Step 4 Part A) through @react-pdf/renderer only —
+ * no AI, and the JSON content is never modified here.
  *
- * SCAFFOLD: this is a schema-agnostic, ATS-friendly single-column layout that
- * works for any JSON shape. Once the fixed JSON schema and the reference PDFs
- * (PDF Layout screen) are provided, the visual layout/colors are refined here
- * to match them; the surrounding wiring (Step 3/4 → component → stored PDF)
- * stays the same.
+ * The layout reproduces the uploaded reference PDFs (PDF Layout screen): A4,
+ * ~34pt margins, Carlito (metric-compatible with Calibri), a navy header and
+ * section headings, and the exact type sizes/colors measured from those files.
+ * Only the content changes per document; the visual design stays fixed.
  */
 
-const MARGINS = { top: 46, bottom: 46, left: 54, right: 54 };
+// Colors measured from the uploaded reference PDFs.
+const NAVY = "#1f3a5f"; // name, section headings, heading rule
+const INK = "#1a1a1a"; // body text and links (dark, underlined)
+const GRAY = "#444444"; // labels and italic subtext
 
 const styles = StyleSheet.create({
   page: {
     fontFamily: PDF_FONT_FAMILY,
     fontSize: 10.5,
-    lineHeight: 1.4,
-    color: "#1f2937",
-    paddingTop: MARGINS.top,
-    paddingBottom: MARGINS.bottom,
-    paddingLeft: MARGINS.left,
-    paddingRight: MARGINS.right,
+    lineHeight: 1.3,
+    color: INK,
+    paddingTop: 36,
+    paddingBottom: 42,
+    paddingLeft: 34,
+    paddingRight: 34,
+    // Disable OpenType ligatures (fi, fl, ff, contextual 't'…). Carlito's ligature
+    // glyphs carry no multi-char ToUnicode mapping, so leaving them on corrupts the
+    // PDF text layer ("Software" -> "Sofware"), breaking copy-paste and, critically,
+    // ATS keyword parsing. Off = clean 1:1 text layer, matching the reference PDFs.
+    fontFeatureSettings: { liga: 0, clig: 0, dlig: 0, calt: 0 },
   },
-  title: { fontSize: 20, fontWeight: 700, color: "#111827" },
-  subtitle: { fontSize: 10, color: "#6b7280", marginBottom: 10, textTransform: "uppercase", letterSpacing: 0.6 },
+
+  // Header. Explicit lineHeight is required on the large header text: react-pdf
+  // resolves the page's unitless lineHeight against the base font size and
+  // inherits it as an absolute value, which would be too short for 23/13pt here
+  // (the name and title would overlap).
+  name: { fontSize: 23, fontWeight: 700, color: NAVY, lineHeight: 1.15 },
+  title: { fontSize: 13, color: INK, lineHeight: 1.3, marginTop: 1 },
+  contact: { fontSize: 10.5, color: GRAY, lineHeight: 1.3 },
+  link: { color: INK, textDecoration: "underline" },
+  centered: { textAlign: "center" },
+
+  // Sections
   sectionHeading: {
-    fontSize: 11.5,
+    fontSize: 12.5,
     fontWeight: 700,
-    color: "#111827",
+    color: NAVY,
     textTransform: "uppercase",
-    letterSpacing: 0.5,
-    marginTop: 12,
-    marginBottom: 4,
-    borderBottomWidth: 1,
-    borderBottomColor: "#d1d5db",
+    marginTop: 13,
+    marginBottom: 5,
     paddingBottom: 2,
+    borderBottomWidth: 1,
+    borderBottomColor: NAVY,
   },
-  paragraph: { marginBottom: 3 },
-  key: { fontWeight: 700, color: "#111827" },
-  subKey: { fontWeight: 700, color: "#374151", marginBottom: 2 },
-  nested: { marginLeft: 10, marginTop: 2, marginBottom: 3 },
-  arrayItem: { marginBottom: 4 },
-  bulletRow: { flexDirection: "row", marginBottom: 2 },
-  bulletDot: { width: 10 },
-  bulletText: { flex: 1 },
+  paragraph: { fontSize: 10.5, color: INK, lineHeight: 1.3, textAlign: "justify" },
+  bold: { fontWeight: 700 },
+  italicGray: { fontStyle: "italic", color: GRAY },
+
+  skillRow: { fontSize: 10.5, color: INK, lineHeight: 1.3, marginBottom: 2 },
+
+  entry: { marginBottom: 7 },
+  entryHeadRow: { flexDirection: "row", justifyContent: "space-between" },
+  entryTitle: { flex: 1, paddingRight: 10, fontSize: 10.5, fontWeight: 700, color: INK },
+  entryDates: { fontSize: 10.5, fontWeight: 700, color: INK },
+  entrySub: { fontSize: 10.5, fontStyle: "italic", color: GRAY, marginTop: 1, marginBottom: 3 },
+
+  projectTitle: { fontSize: 10.5, fontWeight: 700, color: INK, marginTop: 6 },
+  projectLinks: { fontSize: 10.5, color: GRAY, marginTop: 1 },
+  projectTech: { fontSize: 10.5, color: INK, marginTop: 1, marginBottom: 1, lineHeight: 1.3 },
+
+  bulletRow: { flexDirection: "row", marginTop: 2 },
+  bulletDot: { width: 12, fontSize: 10.5, color: INK },
+  bulletText: { flex: 1, fontSize: 10.5, color: INK, lineHeight: 1.3, textAlign: "justify" },
+
+  // Cover letter
+  clSubject: { fontSize: 11.5, fontWeight: 700, color: INK, marginTop: 20 },
+  clGreeting: { fontSize: 11, color: INK, marginTop: 12 },
+  clParagraph: { fontSize: 11, color: INK, marginTop: 12, lineHeight: 1.32 },
+  clClosing: { fontSize: 11, color: INK, marginTop: 12 },
+  clSignName: { fontSize: 11, fontWeight: 700, color: INK, marginTop: 10 },
+  clSignTitle: { fontSize: 11, color: INK },
 });
 
-function humanizeKey(key: string): string {
-  return key
-    .replace(/[_-]+/g, " ")
-    .replace(/([a-z])([A-Z])/g, "$1 $2")
-    .replace(/\b\w/g, (c) => c.toUpperCase())
-    .trim();
+/* ----------------------------- value helpers ----------------------------- */
+
+function asString(value: unknown): string {
+  return typeof value === "string" ? value.trim() : value == null ? "" : String(value);
+}
+function asArray(value: unknown): unknown[] {
+  return Array.isArray(value) ? value : [];
+}
+function asObject(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+}
+function get(obj: Record<string, unknown>, ...keys: string[]): unknown {
+  for (const k of keys) if (k in obj) return obj[k];
+  return undefined;
+}
+/** Case/format-insensitive lookup (handles "Professional Summary" vs "professional_summary"). */
+function getLoose(obj: Record<string, unknown>, ...candidates: string[]): unknown {
+  const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "");
+  const want = new Set(candidates.map(norm));
+  for (const [k, v] of Object.entries(obj)) if (want.has(norm(k))) return v;
+  return undefined;
+}
+function joinNonEmpty(parts: (string | undefined)[], sep: string): string {
+  return parts.map((p) => (p ?? "").trim()).filter(Boolean).join(sep);
 }
 
-function isPrimitive(value: unknown): value is string | number | boolean | null {
-  return value === null || typeof value === "string" || typeof value === "number" || typeof value === "boolean";
+/* ------------------------------- primitives ------------------------------- */
+
+function Bullet({ children }: { children: ReactNode }) {
+  return (
+    <View style={styles.bulletRow} wrap={false}>
+      <Text style={styles.bulletDot}>•</Text>
+      <Text style={styles.bulletText}>{children}</Text>
+    </View>
+  );
 }
 
-function primitiveText(value: unknown): string {
-  return value === null || value === undefined ? "" : String(value);
+/** A label + URL link rendered inline (label gray, URL dark underlined). */
+function LabeledLink({ label, url, href }: { label?: string; url: string; href?: string }) {
+  return (
+    <>
+      {label ? <Text>{label} </Text> : null}
+      <Link style={styles.link} src={href ?? url}>
+        {url}
+      </Link>
+    </>
+  );
 }
 
-/** Pull a display name from common keys for the document header. */
-function headerName(data: unknown): string | null {
-  if (!data || typeof data !== "object" || Array.isArray(data)) return null;
-  const obj = data as Record<string, unknown>;
-  for (const key of ["name", "full_name", "fullName", "candidate_name", "candidateName"]) {
-    if (typeof obj[key] === "string" && obj[key]) return obj[key] as string;
-  }
-  const basics = obj.basics as Record<string, unknown> | undefined;
-  if (basics && typeof basics.name === "string" && basics.name) return basics.name;
-  return null;
+/* --------------------------------- resume --------------------------------- */
+
+function ResumeHeader({ info }: { info: Record<string, unknown> }) {
+  const name = asString(get(info, "name"));
+  const title = asString(get(info, "title"));
+  const email = asString(get(info, "email"));
+  const phone = asString(get(info, "phone"));
+  const location = asString(get(info, "location"));
+  const links = asObject(get(info, "links"));
+  const portfolio = asString(get(links, "portfolio", "website"));
+  const linkedin = asString(get(links, "linkedin"));
+  const github = asString(get(links, "github"));
+  const medium = asString(get(links, "medium"));
+
+  return (
+    <View>
+      {name ? <Text style={[styles.name, styles.centered]}>{name}</Text> : null}
+      {title ? <Text style={[styles.title, styles.centered]}>{title}</Text> : null}
+
+      {location || email || phone ? (
+        <Text style={[styles.contact, styles.centered, { marginTop: 3 }]}>
+          {location ? <Text>{location}</Text> : null}
+          {location && email ? <Text> | </Text> : null}
+          {email ? (
+            <Link style={styles.link} src={`mailto:${email}`}>
+              {email}
+            </Link>
+          ) : null}
+          {(location || email) && phone ? <Text> | </Text> : null}
+          {phone ? <Text>{phone}</Text> : null}
+        </Text>
+      ) : null}
+
+      {portfolio || linkedin ? (
+        <Text style={[styles.contact, styles.centered, { marginTop: 1 }]}>
+          {portfolio ? <LabeledLink label="Portfolio:" url={portfolio} /> : null}
+          {portfolio && linkedin ? <Text> | </Text> : null}
+          {linkedin ? <LabeledLink label="LinkedIn:" url={linkedin} /> : null}
+        </Text>
+      ) : null}
+
+      {github || medium ? (
+        <Text style={[styles.contact, styles.centered, { marginTop: 1 }]}>
+          {github ? <LabeledLink label="GitHub:" url={github} /> : null}
+          {github && medium ? <Text> | </Text> : null}
+          {medium ? <LabeledLink label="Medium:" url={medium} /> : null}
+        </Text>
+      ) : null}
+    </View>
+  );
 }
 
-function renderNode(value: unknown, depth: number): ReactNode {
-  if (depth > 8) return <Text style={styles.paragraph}>{JSON.stringify(value)}</Text>;
+function SkillsSection({ value }: { value: unknown }) {
+  return (
+    <View>
+      {asArray(value).map((row, i) => {
+        const r = asObject(row);
+        const category = asString(get(r, "category", "name", "heading"));
+        const skills = asArray(get(r, "skills", "items")).map(asString).filter(Boolean);
+        if (!category && !skills.length) return null;
+        return (
+          <Text key={i} style={styles.skillRow}>
+            {category ? <Text style={styles.bold}>{category}: </Text> : null}
+            {skills.join(", ")}
+          </Text>
+        );
+      })}
+    </View>
+  );
+}
 
-  if (isPrimitive(value)) return <Text style={styles.paragraph}>{primitiveText(value)}</Text>;
+function ExperienceSection({ value }: { value: unknown }) {
+  return (
+    <View>
+      {asArray(value).map((item, i) => {
+        const e = asObject(item);
+        const jobTitle = asString(get(e, "jobTitle", "title", "role"));
+        const company = asString(get(e, "company", "employer"));
+        const dates = joinNonEmpty([asString(get(e, "startDate")), asString(get(e, "endDate"))], " – ");
+        const location = asString(get(e, "location"));
+        const workMode = asString(get(e, "workMode", "work_mode"));
+        const sub = workMode ? joinNonEmpty([location], "") + (location ? ` (${workMode})` : workMode) : location;
+        const bullets = asArray(get(e, "bullets", "responsibilities")).map(asString).filter(Boolean);
+        return (
+          <View key={i} style={styles.entry}>
+            <View style={styles.entryHeadRow}>
+              <Text style={styles.entryTitle}>{joinNonEmpty([jobTitle, company], " | ")}</Text>
+              {dates ? <Text style={styles.entryDates}>{dates}</Text> : null}
+            </View>
+            {sub ? <Text style={styles.entrySub}>{sub}</Text> : null}
+            {bullets.map((b, j) => (
+              <Bullet key={j}>{b}</Bullet>
+            ))}
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
+function ProjectsSection({ value }: { value: unknown }) {
+  return (
+    <View>
+      {asArray(value).map((item, i) => {
+        const p = asObject(item);
+        const name = asString(get(p, "name", "title"));
+        const subtitle = asString(get(p, "subtitle"));
+        const urls = asArray(get(p, "urls", "links")).map(asString).filter(Boolean);
+        const techStack = asArray(get(p, "techStack", "tech_stack")).map(asString).filter(Boolean);
+        const bullets = asArray(get(p, "bullets")).map(asString).filter(Boolean);
+        return (
+          <View key={i} style={styles.entry} wrap={false}>
+            <Text style={styles.projectTitle}>{joinNonEmpty([name, subtitle], " | ")}</Text>
+            {urls.length ? (
+              <Text style={styles.projectLinks}>
+                {urls.map((u, j) => (
+                  <Text key={j}>
+                    {j > 0 ? <Text> | </Text> : null}
+                    <Link style={styles.link} src={u}>
+                      {u}
+                    </Link>
+                  </Text>
+                ))}
+              </Text>
+            ) : null}
+            {techStack.length ? (
+              <Text style={styles.projectTech}>
+                <Text style={styles.bold}>Tech Stack: </Text>
+                {techStack.join(", ")}
+              </Text>
+            ) : null}
+            {bullets.map((b, j) => (
+              <Bullet key={j}>{b}</Bullet>
+            ))}
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
+function EducationSection({ value }: { value: unknown }) {
+  return (
+    <View>
+      {asArray(value).map((item, i) => {
+        const e = asObject(item);
+        const degree = asString(get(e, "degree"));
+        const institution = asString(get(e, "institution", "school"));
+        const location = asString(get(e, "location"));
+        const dates = joinNonEmpty([asString(get(e, "startDate")), asString(get(e, "endDate"))], " – ");
+        const sub = joinNonEmpty([joinNonEmpty([institution, location], ", "), dates], " | ");
+        return (
+          <View key={i} style={{ marginBottom: 4 }}>
+            {degree ? <Text style={[styles.projectTitle, { marginTop: 4 }]}>{degree}</Text> : null}
+            {sub ? <Text style={styles.entrySub}>{sub}</Text> : null}
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
+/** Array of { title, description } rendered as bold-title bullets. */
+function TitledBulletsSection({ value }: { value: unknown }) {
+  return (
+    <View>
+      {asArray(value).map((item, i) => {
+        const o = asObject(item);
+        const title = asString(get(o, "title", "name"));
+        const description = asString(get(o, "description", "detail"));
+        return (
+          <Bullet key={i}>
+            {title ? <Text style={styles.bold}>{title}{description ? ": " : ""}</Text> : null}
+            {description}
+          </Bullet>
+        );
+      })}
+    </View>
+  );
+}
+
+/** Classify a resume section by the shape of its value so layout is schema-faithful. */
+function ResumeSectionBody({ value }: { value: unknown }) {
+  if (typeof value === "string") return <Text style={styles.paragraph}>{value}</Text>;
 
   if (Array.isArray(value)) {
-    if (value.every(isPrimitive)) {
+    if (value.every((v) => typeof v === "string")) {
       return (
         <View>
-          {value.map((item, index) => (
-            <View key={index} style={styles.bulletRow}>
-              <Text style={styles.bulletDot}>•</Text>
-              <Text style={styles.bulletText}>{primitiveText(item)}</Text>
-            </View>
+          {value.map((v, i) => (
+            <Bullet key={i}>{asString(v)}</Bullet>
           ))}
         </View>
       );
     }
+    const first = asObject(value[0]);
+    if ("skills" in first || ("category" in first && !("bullets" in first))) return <SkillsSection value={value} />;
+    if ("jobTitle" in first || "company" in first) return <ExperienceSection value={value} />;
+    if ("techStack" in first || "tech_stack" in first || ("name" in first && "bullets" in first)) return <ProjectsSection value={value} />;
+    if ("degree" in first || "institution" in first) return <EducationSection value={value} />;
+    if ("title" in first || "description" in first) return <TitledBulletsSection value={value} />;
+    // Unknown array of objects: render each object's primitive fields.
     return (
       <View>
-        {value.map((item, index) => (
-          <View key={index} style={styles.arrayItem}>
-            {renderNode(item, depth + 1)}
+        {value.map((item, i) => (
+          <View key={i} style={{ marginBottom: 4 }}>
+            {Object.entries(asObject(item)).map(([k, v]) =>
+              typeof v === "string" ? (
+                <Text key={k} style={styles.paragraph}>
+                  <Text style={styles.bold}>{k}: </Text>
+                  {v}
+                </Text>
+              ) : null,
+            )}
           </View>
         ))}
       </View>
     );
   }
 
-  const entries = Object.entries(value as Record<string, unknown>);
+  // Unknown object: render primitive entries.
   return (
     <View>
-      {entries.map(([key, child]) =>
-        isPrimitive(child) ? (
-          <Text key={key} style={styles.paragraph}>
-            <Text style={styles.key}>{humanizeKey(key)}: </Text>
-            {primitiveText(child)}
+      {Object.entries(asObject(value)).map(([k, v]) =>
+        typeof v === "string" ? (
+          <Text key={k} style={styles.paragraph}>
+            <Text style={styles.bold}>{k}: </Text>
+            {v}
           </Text>
-        ) : (
-          <View key={key} style={styles.nested}>
-            <Text style={styles.subKey}>{humanizeKey(key)}</Text>
-            {renderNode(child, depth + 1)}
-          </View>
-        ),
+        ) : null,
       )}
     </View>
   );
 }
 
-function JsonDocument({ type, data }: { type: DocumentType; data: unknown }) {
-  const title = headerName(data) ?? (type === "resume" ? "Resume" : "Cover Letter");
-  const isObject = data != null && typeof data === "object" && !Array.isArray(data);
+function ResumeDocument({ data }: { data: Record<string, unknown> }) {
+  const info = asObject(getLoose(data, "Personal Info", "personalInfo", "basics", "header"));
+  // Render sections in the JSON's own order, skipping the header block.
+  const infoKeyNorm = new Set(["personalinfo", "basics", "header"]);
+  const sections = Object.entries(data).filter(
+    ([k]) => !infoKeyNorm.has(k.toLowerCase().replace(/[^a-z0-9]+/g, "")),
+  );
   return (
     <Document>
-      <Page size={getPageSize()} style={styles.page}>
-        <Text style={styles.title}>{title}</Text>
-        <Text style={styles.subtitle}>{type === "resume" ? "Tailored Resume" : "Tailored Cover Letter"}</Text>
-        {isObject
-          ? Object.entries(data as Record<string, unknown>).map(([key, value]) => (
-              <View key={key}>
-                <Text style={styles.sectionHeading}>{humanizeKey(key)}</Text>
-                {renderNode(value, 1)}
-              </View>
-            ))
-          : renderNode(data, 1)}
+      <Page size="A4" style={styles.page}>
+        <ResumeHeader info={info} />
+        {sections.map(([key, value]) => {
+          if (value == null || (Array.isArray(value) && value.length === 0) || value === "") return null;
+          return (
+            <View key={key}>
+              <Text style={styles.sectionHeading}>{key}</Text>
+              <ResumeSectionBody value={value} />
+            </View>
+          );
+        })}
       </Page>
     </Document>
   );
 }
 
+/* ------------------------------ cover letter ------------------------------ */
+
+// Header/meta keys; every other string field is a body paragraph (in order).
+// Note: "Portfolio" is a BODY section here (the portfolio paragraph), while the
+// header's portfolio link comes from the separate "Website" field — so
+// "portfolio" must NOT be treated as meta.
+const CL_META = new Set(["subject", "greeting", "closing", "name", "title", "email", "website", "linkedin", "github", "medium", "phone"]);
+const normKey = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "");
+
+function CoverLetterHeader({ data }: { data: Record<string, unknown> }) {
+  const name = asString(getLoose(data, "Name"));
+  const title = asString(getLoose(data, "Title"));
+  const email = asString(getLoose(data, "Email"));
+  // The portfolio link lives in "Website"; "Portfolio" is a body paragraph here.
+  const website = asString(getLoose(data, "Website"));
+  const linkedin = asString(getLoose(data, "LinkedIn"));
+  const github = asString(getLoose(data, "GitHub"));
+  const medium = asString(getLoose(data, "Medium"));
+  return (
+    <View>
+      {name ? <Text style={styles.name}>{name}</Text> : null}
+      {title ? <Text style={styles.title}>{title}</Text> : null}
+      {email ? (
+        <Text style={[styles.contact, { marginTop: 3 }]}>
+          <LabeledLink label="Email:" url={email} href={`mailto:${email}`} />
+        </Text>
+      ) : null}
+      {website || linkedin ? (
+        <Text style={[styles.contact, { marginTop: 1 }]}>
+          {website ? <LabeledLink label="Portfolio:" url={website} /> : null}
+          {website && linkedin ? <Text> | </Text> : null}
+          {linkedin ? <LabeledLink label="LinkedIn:" url={linkedin} /> : null}
+        </Text>
+      ) : null}
+      {github || medium ? (
+        <Text style={[styles.contact, { marginTop: 1 }]}>
+          {github ? <LabeledLink label="GitHub:" url={github} /> : null}
+          {github && medium ? <Text> | </Text> : null}
+          {medium ? <LabeledLink label="Medium:" url={medium} /> : null}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
+function CoverLetterDocument({ data }: { data: Record<string, unknown> }) {
+  const subjectValue = asString(getLoose(data, "Subject"));
+  // The reference prints "Subject: <value>"; keep a prefix the content already has.
+  const subject = subjectValue && !/^subject\s*:/i.test(subjectValue) ? `Subject: ${subjectValue}` : subjectValue;
+  const greeting = asString(getLoose(data, "Greeting"));
+  const closing = asString(getLoose(data, "Closing"));
+  const name = asString(getLoose(data, "Name"));
+  const title = asString(getLoose(data, "Title"));
+  // Body paragraphs: any non-meta string field, in document order.
+  const body = Object.entries(data).filter(([k, v]) => typeof v === "string" && v.trim() && !CL_META.has(normKey(k)));
+
+  return (
+    <Document>
+      <Page size="A4" style={styles.page}>
+        <CoverLetterHeader data={data} />
+        {subject ? <Text style={styles.clSubject}>{subject}</Text> : null}
+        {greeting ? <Text style={styles.clGreeting}>{greeting}</Text> : null}
+        {body.map(([key, value]) => (
+          <Text key={key} style={styles.clParagraph}>
+            {asString(value)}
+          </Text>
+        ))}
+        {closing ? <Text style={styles.clClosing}>{closing}</Text> : null}
+        {name ? <Text style={styles.clSignName}>{name}</Text> : null}
+        {title ? <Text style={styles.clSignTitle}>{title}</Text> : null}
+      </Page>
+    </Document>
+  );
+}
+
+/* -------------------------------- render ---------------------------------- */
+
 /** Render a tailored document JSON to a PDF buffer (serialized, never concurrent). */
 export async function generateTailoredPdf(type: DocumentType, data: unknown): Promise<Buffer> {
   registerPdfFonts();
-  return serializeRender(() => renderToBuffer(<JsonDocument type={type} data={data} />));
+  const obj = asObject(data);
+  const doc = type === "resume" ? <ResumeDocument data={obj} /> : <CoverLetterDocument data={obj} />;
+  return serializeRender(() => renderToBuffer(doc));
 }
