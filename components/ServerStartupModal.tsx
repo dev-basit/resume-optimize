@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { lockBodyScroll } from "@/lib/client/scrollLock";
 
 const READY_KEY = "resume-optimizer:server-ready";
 const POLL_INTERVAL_MS = 3_000;
@@ -78,11 +79,7 @@ export function ServerStartupModal() {
   useEffect(() => {
     if (!open) return;
     dialogRef.current?.focus();
-    const { overflow } = document.body.style;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = overflow;
-    };
+    return lockBodyScroll();
   }, [open]);
 
   if (!open) return null;

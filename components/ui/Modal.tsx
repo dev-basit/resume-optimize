@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, type ReactNode } from "react";
+import { lockBodyScroll } from "@/lib/client/scrollLock";
 
 /** Accessible modal dialog: Escape closes, focus moves inside, page scroll is locked. */
 export function Modal({
@@ -24,15 +25,14 @@ export function Modal({
     if (!open) return;
     const previous = document.activeElement as HTMLElement | null;
     ref.current?.focus();
-    const { overflow } = document.body.style;
-    document.body.style.overflow = "hidden";
+    const unlock = lockBodyScroll();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => {
       window.removeEventListener("keydown", onKey);
-      document.body.style.overflow = overflow;
+      unlock();
       previous?.focus?.();
     };
   }, [open, onClose]);

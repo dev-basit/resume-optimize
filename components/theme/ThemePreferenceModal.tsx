@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { lockBodyScroll } from "@/lib/client/scrollLock";
 import { cx } from "@/components/resume/ui";
 import { MoonIcon, SunIcon } from "@/components/theme/icons";
 import { useTheme } from "@/components/theme/ThemeProvider";
@@ -24,11 +25,7 @@ export function ThemePreferenceModal() {
   useEffect(() => {
     if (!needsChoice) return;
     dialogRef.current?.focus();
-    const { overflow } = document.body.style;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = overflow;
-    };
+    return lockBodyScroll();
   }, [needsChoice]);
 
   if (!needsChoice) return null;
