@@ -53,6 +53,16 @@ export function ProcessingStep({ step, isLast }: { step: StepRun; isLast: boolea
             <span className={cx("rounded-full px-2.5 py-0.5 text-xs font-medium", status.cls)} aria-live="polite">
               {status.label}
             </span>
+            {hasResult ? (
+              <button
+                type="button"
+                onClick={() => setOpen((v) => !v)}
+                aria-expanded={open}
+                className="text-sm font-medium text-indigo-600 hover:text-indigo-500 dark:text-indigo-400"
+              >
+                {open ? "Hide result" : step.status === "completed" ? "View result" : "Inspect"}
+              </button>
+            ) : null}
           </div>
         </div>
 
@@ -77,19 +87,7 @@ export function ProcessingStep({ step, isLast }: { step: StepRun; isLast: boolea
           </div>
         ) : null}
 
-        {hasResult ? (
-          <div className="mt-3">
-            <button
-              type="button"
-              onClick={() => setOpen((v) => !v)}
-              aria-expanded={open}
-              className="text-sm font-medium text-indigo-600 hover:text-indigo-500 dark:text-indigo-400"
-            >
-              {open ? "Hide result" : step.status === "completed" ? "View result" : "Inspect"}
-            </button>
-            {open ? <div className="mt-3"><StepResultViewer step={step} /></div> : null}
-          </div>
-        ) : null}
+        {hasResult && open ? <div className="mt-3"><StepResultViewer step={step} /></div> : null}
       </div>
     </li>
   );

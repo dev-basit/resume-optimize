@@ -23,6 +23,8 @@ const URL_DRAFT_KEY = "processing:url-draft";
 const MAX_JOB_TITLE_CHARS = 200;
 const CURRENT_RUN_KEY = "processing:current-run";
 const POLL_MS = 1500;
+/** Recent runs are paginated: show this many, then grow by this much on "Show more". */
+const RUNS_PAGE_SIZE = 10;
 
 function storageGet(key: string): string {
   try {
@@ -75,6 +77,9 @@ function Workspace() {
   const [currentRunId, setCurrentRunId] = useState<string | null>(() => storageGet(CURRENT_RUN_KEY) || null);
   const [run, setRun] = useState<ProcessingRun | null>(null);
   const [runs, setRuns] = useState<ProcessingRunSummary[]>([]);
+  const [runsLimit, setRunsLimit] = useState(RUNS_PAGE_SIZE);
+  const [hasMoreRuns, setHasMoreRuns] = useState(false);
+  const [loadingMoreRuns, setLoadingMoreRuns] = useState(false);
   const [problems, setProblems] = useState<string[]>([]);
   const [overviewLoaded, setOverviewLoaded] = useState(false);
   const [starting, setStarting] = useState(false);
@@ -93,15 +98,19 @@ function Workspace() {
 
   const loadOverview = useCallback(async () => {
     try {
-      const data = await request<{ runs: ProcessingRunSummary[]; steps: StepReadiness[]; problems: string[] }>("/api/processing");
+      const data = await request<{ runs: ProcessingRunSummary[]; hasMore: boolean; steps: StepReadiness[]; problems: string[] }>(
+        `/api/processing?limit=${runsLimit}`,
+      );
       setRuns(data.runs);
+      setHasMoreRuns(data.hasMore);
       setProblems(data.problems);
     } catch (err) {
       setError(errorMessage(err, "Processing status could not be loaded."));
     } finally {
       setOverviewLoaded(true);
+      setLoadingMoreRuns(false);
     }
-  }, []);
+  }, [runsLimit]);
 
   useEffect(() => {
     // Initial load from the API (an external system).
@@ -270,6 +279,7 @@ function Workspace() {
           className="flex flex-col lg:flex-[1_0_auto] lg:p-4 lg:[&>header]:mb-3"
           heightClass="h-72 lg:h-auto lg:min-h-[6rem] lg:flex-1"
           title="Job information"
+          description=""
           canClear
           clearVariant="secondary"
           clearLabel={
@@ -306,21 +316,7 @@ function Workspace() {
           }
           leading={
             <div className="mb-3">
-              <label htmlFor="job-title" className={labelStyles}>
-                Job title
-              </label>
-              <input
-                id="job-title"
-                className={inputStyles}
-                value={jobTitle}
-                onChange={(e) => updateTitle(e.target.value)}
-                maxLength={MAX_JOB_TITLE_CHARS}
-                placeholder="e.g. Senior Full Stack Engineer"
-                disabled={starting}
-                aria-invalid={Boolean(titleError)}
-              />
-              <FieldError message={titleError ?? undefined} />
-              <div className="mt-3">
+              <div className="mb-3">
                 <label htmlFor="job-url" className={labelStyles}>
                   Job URL <span className="font-normal text-zinc-400">(optional)</span>
                 </label>
@@ -335,6 +331,20 @@ function Workspace() {
                   disabled={starting}
                 />
               </div>
+              <label htmlFor="job-title" className={labelStyles}>
+                Job title
+              </label>
+              <input
+                id="job-title"
+                className={inputStyles}
+                value={jobTitle}
+                onChange={(e) => updateTitle(e.target.value)}
+                maxLength={MAX_JOB_TITLE_CHARS}
+                placeholder="e.g. Senior Full Stack Engineer"
+                disabled={starting}
+                aria-invalid={Boolean(titleError)}
+              />
+              <FieldError message={titleError ?? undefined} />
             </div>
           }
         />
@@ -380,6 +390,22 @@ function Workspace() {
                   ) : null}
                 </li>
               ))}
+              {hasMoreRuns ? (
+                <li className="pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLoadingMoreRuns(true);
+                      setRunsLimit((n) => n + RUNS_PAGE_SIZE);
+                    }}
+                    disabled={loadingMoreRuns}
+                    className="flex w-full items-center justify-center gap-2 rounded-lg px-2 py-1.5 text-sm font-medium text-indigo-600 transition hover:bg-indigo-50 disabled:cursor-not-allowed disabled:opacity-60 dark:text-indigo-400 dark:hover:bg-indigo-950/40"
+                  >
+                    {loadingMoreRuns ? <Spinner /> : null}
+                    {loadingMoreRuns ? "Loading…" : "Show more"}
+                  </button>
+                </li>
+              ) : null}
             </ul>
           )}
         </div>

@@ -125,9 +125,15 @@ export async function getRun(id: string): Promise<ProcessingRun> {
   };
 }
 
-export async function listRuns(limit = 20): Promise<ProcessingRunSummary[]> {
-  const rows = await prisma.processingRun.findMany({ orderBy: { createdAt: "desc" }, take: limit });
-  return rows.map((r) => ({
+/**
+ * A page of recent runs (newest first). Fetches one extra row to report whether
+ * more exist, so the UI can paginate without loading the whole history.
+ */
+export async function listRuns(limit = 20): Promise<{ runs: ProcessingRunSummary[]; hasMore: boolean }> {
+  const take = Math.max(1, limit);
+  const rows = await prisma.processingRun.findMany({ orderBy: { createdAt: "desc" }, take: take + 1 });
+  const hasMore = rows.length > take;
+  const runs = (hasMore ? rows.slice(0, take) : rows).map((r) => ({
     id: r.id,
     status: r.status as ProcessingStatus,
     currentStep: r.currentStep,
@@ -135,6 +141,7 @@ export async function listRuns(limit = 20): Promise<ProcessingRunSummary[]> {
     createdAt: r.createdAt,
     updatedAt: r.updatedAt,
   }));
+  return { runs, hasMore };
 }
 
 export async function deleteRun(id: string): Promise<void> {

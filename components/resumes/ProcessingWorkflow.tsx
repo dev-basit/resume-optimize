@@ -1,9 +1,8 @@
 "use client";
 
-import { useState } from "react";
 import { Alert, Spinner, buttonStyles } from "@/components/resume/ui";
 import type { ProcessingRun } from "@/types/processing";
-import { DocumentHeaderButtons, GeneratedDocumentsPanel, useGeneratedDocuments } from "./GeneratedDocuments";
+import { DocumentHeaderButtons, useGeneratedDocuments } from "./GeneratedDocuments";
 import { JobResultsPanel } from "./JobResultsPanel";
 import { ProcessingStep } from "./ProcessingStep";
 
@@ -27,7 +26,6 @@ export function ProcessingWorkflow({
   /** Render the Job results panel inline (false when the page shows it in its own column). */
   showResults?: boolean;
 }) {
-  const [showJd, setShowJd] = useState(false);
   const completed = run.steps.filter((s) => s.status === "completed").length;
   const generated = useGeneratedDocuments(run);
 
@@ -47,9 +45,6 @@ export function ProcessingWorkflow({
         <div className="flex flex-wrap gap-2">
           {/* Download buttons for the generated PDFs, in the second-column header. */}
           <DocumentHeaderButtons state={generated} />
-          <button type="button" className={buttonStyles.ghost} onClick={() => setShowJd((v) => !v)} aria-expanded={showJd}>
-            {showJd ? "Hide job information" : "Submitted job information"}
-          </button>
           {run.status === "failed" ? (
             <button type="button" className={buttonStyles.secondary} onClick={onRetry} disabled={retrying}>
               {retrying ? <Spinner /> : null}
@@ -58,16 +53,6 @@ export function ProcessingWorkflow({
           ) : null}
         </div>
       </div>
-
-      {showJd ? (
-        <div className="rounded-xl border border-zinc-200 bg-white p-3 text-xs leading-5 text-zinc-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300">
-          <p>
-            <span className="font-semibold">Job title:</span> {run.jobTitle || "—"}
-          </p>
-          <p className="mt-2 font-semibold">Job description:</p>
-          <pre className="max-h-64 overflow-auto whitespace-pre-wrap font-sans">{run.jobDescription}</pre>
-        </div>
-      ) : null}
 
       {run.status === "failed" && run.error ? (
         <Alert title="Processing stopped">
@@ -82,16 +67,10 @@ export function ProcessingWorkflow({
         ))}
       </ol>
 
-      {/* Generated resume / cover letter PDFs (Part B) after the steps. */}
-      <GeneratedDocumentsPanel state={generated} />
+      {/* The generated resume / cover letter PDFs are downloadable from the
+          header buttons (DocumentHeaderButtons); the inline panel is hidden. */}
 
       {showResults ? <JobResultsPanel run={run} /> : null}
-
-      {run.status === "completed" ? (
-        <p className="text-sm text-zinc-500 dark:text-zinc-400">
-          All configured steps completed. Further processing steps will appear here as they are added.
-        </p>
-      ) : null}
     </section>
   );
 }

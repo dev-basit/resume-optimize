@@ -8,10 +8,16 @@ import { checkPreconditions, listProcessing, startProcessing } from "@/services/
 // Steps run after the response is sent; allow time for several model calls.
 export const maxDuration = 300;
 
-/** Recent runs plus whether processing can start (prompts + AI configuration). */
-export const GET = handle("api/processing", async () => {
+const DEFAULT_RUNS_LIMIT = 10;
+const MAX_RUNS_LIMIT = 200;
+
+/** A page of recent runs plus whether processing can start (prompts + AI configuration). */
+export const GET = handle("api/processing", async (request: Request) => {
   await requireProfile();
-  return json({ runs: await listProcessing(), steps: await getStepReadiness(), problems: await checkPreconditions() });
+  const raw = Number(new URL(request.url).searchParams.get("limit"));
+  const limit = Number.isFinite(raw) && raw > 0 ? Math.min(Math.floor(raw), MAX_RUNS_LIMIT) : DEFAULT_RUNS_LIMIT;
+  const { runs, hasMore } = await listProcessing(limit);
+  return json({ runs, hasMore, steps: await getStepReadiness(), problems: await checkPreconditions() });
 });
 
 /**

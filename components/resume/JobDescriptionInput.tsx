@@ -11,6 +11,7 @@ export function JobDescriptionInput({
   step = 2,
   heightClass = "h-[26rem]",
   title = "Job description",
+  description = "Paste the complete posting: title, company, responsibilities, requirements, and nice-to-haves.",
   leading,
   footer,
   className,
@@ -25,6 +26,8 @@ export function JobDescriptionInput({
   step?: number;
   heightClass?: string;
   title?: string;
+  /** Helper text under the title. Pass "" to hide it. */
+  description?: string;
   /** Extra fields rendered above the description (e.g. job title). */
   leading?: ReactNode;
   /** Extra content rendered below the description (e.g. actions). */
@@ -44,7 +47,7 @@ export function JobDescriptionInput({
       className={className}
       step={step}
       title={title}
-      description="Paste the complete posting: title, company, responsibilities, requirements, and nice-to-haves."
+      description={description}
       actions={
         (canClear ?? Boolean(value)) ? (
           <button type="button" className={buttonStyles[clearVariant]} onClick={onClear ?? (() => onChange(""))} disabled={disabled}>

@@ -135,7 +135,7 @@ export async function getProcessing(id: string): Promise<ProcessingRun> {
   return repo.getRun(id);
 }
 
-export async function listProcessing(limit?: number): Promise<ProcessingRunSummary[]> {
+export async function listProcessing(limit?: number): Promise<{ runs: ProcessingRunSummary[]; hasMore: boolean }> {
   await repo.recoverStaleRuns();
   return repo.listRuns(limit);
 }
