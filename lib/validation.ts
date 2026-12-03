@@ -1,5 +1,3 @@
-import { z } from "zod";
-
 export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024; // 5 MB
 export const MIN_RESUME_CHARS = 200;
 export const MAX_RESUME_CHARS = 30_000;
@@ -8,30 +6,6 @@ export const MAX_JD_CHARS = 20_000;
 
 export const ACCEPTED_RESUME_EXTENSIONS = [".pdf", ".docx", ".txt"] as const;
 export type ResumeFileKind = "pdf" | "docx" | "txt";
-
-/** Body of POST /api/resume/generate. */
-export const GenerateRequestSchema = z.object({
-  resumeText: z
-    .string({ error: "Provide your base resume by uploading a file or pasting its text." })
-    .trim()
-    .min(MIN_RESUME_CHARS, {
-      error: `Your resume looks too short (minimum ${MIN_RESUME_CHARS} characters). Upload the full resume or paste its complete text.`,
-    })
-    .max(MAX_RESUME_CHARS, {
-      error: `Your resume is too long (maximum ${MAX_RESUME_CHARS.toLocaleString("en-US")} characters).`,
-    }),
-  jobDescription: z
-    .string({ error: "Paste the job description." })
-    .trim()
-    .min(MIN_JD_CHARS, {
-      error: `The job description looks too short (minimum ${MIN_JD_CHARS} characters). Paste the complete posting.`,
-    })
-    .max(MAX_JD_CHARS, {
-      error: `The job description is too long (maximum ${MAX_JD_CHARS.toLocaleString("en-US")} characters).`,
-    }),
-});
-
-export type GenerateRequest = z.infer<typeof GenerateRequestSchema>;
 
 export function fileKindFromName(name: string): ResumeFileKind | null {
   const lower = name.toLowerCase();

@@ -4,7 +4,6 @@ import { isDatabaseUnavailable } from "@/lib/database/prisma";
 import { AppError } from "@/lib/errors";
 import { AIError } from "@/services/ai/errors";
 import { ResumeParseError } from "@/services/resume/ResumeParser";
-import { WorkflowStageError } from "@/services/resume/ResumeWorkflow";
 import type { ApiErrorBody, StageId } from "@/types/resume";
 
 export interface PublicError {
@@ -24,12 +23,8 @@ const STAGE_FAILURE_MESSAGES: Partial<Record<StageId, string>> = {
  * server-side. Never logs document contents, contact details, or API keys.
  */
 export function toPublicError(error: unknown, context: string): PublicError {
-  let stage: StageId | undefined;
-  let inner = error;
-  if (error instanceof WorkflowStageError) {
-    stage = error.stage;
-    inner = error.original;
-  }
+  const stage: StageId | undefined = undefined;
+  const inner = error;
 
   if (inner instanceof AIError) {
     const cause = inner.cause as { status?: number; name?: string; code?: string | null } | undefined;

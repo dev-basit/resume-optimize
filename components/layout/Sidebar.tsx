@@ -31,11 +31,6 @@ const NAV: NavItem[] = [
     ),
   },
   {
-    href: "/quick-generate",
-    label: "Quick Generate",
-    icon: <path strokeLinecap="round" strokeLinejoin="round" d="M13 3 4 14h7l-1 7 9-11h-7l1-7Z" />,
-  },
-  {
     href: "/prompts",
     label: "Prompts",
     adminOnly: true,
@@ -105,6 +100,22 @@ const COLLAPSED_LABEL =
 
 function isActive(pathname: string, href: string, exact: boolean) {
   return exact ? pathname === href : pathname === href || pathname.startsWith(`${href}/`);
+}
+
+/** Pushpin: solid/upright when the sidebar is pinned open, outline/tilted when not. */
+function PinIcon({ pinned }: { pinned: boolean }) {
+  return (
+    <svg
+      className={cx("size-5 transition-transform", !pinned && "rotate-45")}
+      viewBox="0 0 24 24"
+      fill={pinned ? "currentColor" : "none"}
+      stroke="currentColor"
+      strokeWidth="1.6"
+      aria-hidden
+    >
+      <path strokeLinecap="round" strokeLinejoin="round" d="M12 17v4M9 3h6l-.6 4.2a3 3 0 0 0 1.1 2.9l.9.7a2 2 0 0 1 .8 1.6V14H7v-1.6a2 2 0 0 1 .8-1.6l.9-.7a3 3 0 0 0 1.1-2.9L9 3Z" />
+    </svg>
+  );
 }
 
 function NavLinks({
@@ -248,33 +259,28 @@ export function Sidebar() {
             collapsed ? "w-16 hover:w-56 hover:shadow-xl has-[:focus-visible]:w-56 has-[:focus-visible]:shadow-xl" : "w-56",
           )}
         >
-          <div className="px-2 pb-5">
+          <div className="flex items-center justify-between gap-2 px-2 pb-5">
             <Brand collapsed={collapsed} />
+            {/* Pin keeps the sidebar expanded; unpinning collapses it to icons (expands on hover). */}
+            <button
+              type="button"
+              onClick={() => writeCollapsed(!collapsed)}
+              aria-label={collapsed ? "Pin sidebar open" : "Unpin sidebar"}
+              aria-pressed={!collapsed}
+              title={collapsed ? "Pin sidebar open" : "Unpin sidebar"}
+              className={cx(
+                "shrink-0 rounded-lg p-1.5 text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100",
+                collapsed && COLLAPSED_LABEL,
+              )}
+            >
+              <PinIcon pinned={!collapsed} />
+            </button>
           </div>
           <NavLinks pathname={pathname} collapsed={collapsed} isAdmin={isAdmin} />
 
           <div className="mt-auto space-y-1 border-t border-zinc-200 pt-2 dark:border-zinc-800">
             <ThemeToggle collapsed={collapsed} labelClassName={COLLAPSED_LABEL} />
             <Logout collapsed={collapsed} username={username} />
-            <button
-              type="button"
-              onClick={() => writeCollapsed(!collapsed)}
-              aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-              title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-              className="flex w-full items-center gap-3 whitespace-nowrap rounded-xl px-3 py-2 text-sm font-medium text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
-            >
-              <svg
-                className={cx("size-5 shrink-0 transition-transform", collapsed && "rotate-180")}
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.7"
-                aria-hidden
-              >
-                <path strokeLinecap="round" strokeLinejoin="round" d="M4 4v16M15 7l-5 5 5 5M10 12h10" />
-              </svg>
-              <span className={collapsed ? COLLAPSED_LABEL : undefined}>{collapsed ? "Expand sidebar" : "Collapse sidebar"}</span>
-            </button>
           </div>
         </div>
       </aside>
