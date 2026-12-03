@@ -140,30 +140,3 @@ export function PromptListSkeleton() {
     </div>
   );
 }
-
-/** Base Resumes screen: grid of resume cards. */
-export function ResumeCardsSkeleton() {
-  return (
-    <div className="grid gap-4 md:grid-cols-2">
-      <Busy label="Loading resumes" />
-      {[0, 1, 2, 3].map((i) => (
-        <div key={i} className={cx(CARD, "space-y-3 p-5")}>
-          <div className="flex items-start justify-between">
-            <Skeleton className="h-4 w-40" />
-            <Skeleton className="h-5 w-9 rounded-full" />
-          </div>
-          <div className="flex gap-1.5">
-            <Skeleton className="h-5 w-24 rounded-full" />
-            <Skeleton className="h-5 w-14 rounded-full" />
-          </div>
-          <Skeleton className="h-3 w-3/4" />
-          <div className="flex gap-3 border-t border-zinc-100 pt-3 dark:border-zinc-800">
-            <Skeleton className="h-6 w-12" />
-            <Skeleton className="h-6 w-10" />
-            <Skeleton className="h-6 w-14" />
-          </div>
-        </div>
-      ))}
-    </div>
-  );
-}
