@@ -21,6 +21,15 @@ export function nowIso(): string {
   return new Date().toISOString();
 }
 
+/**
+ * Generous bounds for interactive/batch transactions. A serverless Postgres
+ * cold start (Neon scale-to-zero can take several seconds to wake) would
+ * otherwise blow past Prisma's 5s default and abort short write transactions
+ * with "Transaction already closed". Normal operations still finish in
+ * milliseconds; the larger bound only matters while the database is waking.
+ */
+export const TX_OPTIONS = { maxWait: 15_000, timeout: 30_000 } as const;
+
 /** True for Prisma errors that mean the database itself is unavailable. */
 export function isDatabaseUnavailable(error: unknown): boolean {
   return (

@@ -1,6 +1,6 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { type Db, nowIso, prisma } from "@/lib/database/prisma";
+import { type Db, nowIso, prisma, TX_OPTIONS } from "@/lib/database/prisma";
 import { notFound } from "@/lib/errors";
 import type { ProcessingRun, ProcessingStatus, ProcessingRunSummary, StepRun, StepStatus } from "@/types/processing";
 import type { PromptSnapshot } from "@/types/prompt";
@@ -102,7 +102,7 @@ export async function createRun(
       });
     }
     return { id, duplicateOf: null };
-  });
+  }, TX_OPTIONS);
 }
 
 export async function getRun(id: string): Promise<ProcessingRun> {

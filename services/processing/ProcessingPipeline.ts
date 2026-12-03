@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "@/lib/database/prisma";
+import { prisma, TX_OPTIONS } from "@/lib/database/prisma";
 import { parseJson } from "@/lib/jsonValue";
 import { getAIProvider } from "@/services/ai/AIService";
 import { getProfileInfoJson } from "@/services/profiles/ProfileService";
@@ -73,7 +73,7 @@ async function execute(processingId: string) {
       await prisma.$transaction(async (tx) => {
         await repo.markStepCompleted(tx, processingId, step.id, result);
         await step.persist?.(tx, processingId, result.output);
-      });
+      }, TX_OPTIONS);
       previousOutputs[step.id] = result.output;
       console.info(`[processing] run=${processingId} step=${step.id} completed in ${Date.now() - startedAt}ms`);
     } catch (error) {
