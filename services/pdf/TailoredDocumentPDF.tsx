@@ -1,6 +1,8 @@
 import "server-only";
 import { Document, Link, Page, StyleSheet, Text, View, renderToBuffer } from "@react-pdf/renderer";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
+
+type ViewStyle = ComponentProps<typeof View>["style"];
 import type { DocumentType } from "@/types/documents";
 import { PDF_FONT_FAMILY, registerPdfFonts, serializeRender } from "./fonts";
 
@@ -19,6 +21,13 @@ import { PDF_FONT_FAMILY, registerPdfFonts, serializeRender } from "./fonts";
 const NAVY = "#1f3a5f"; // name, section headings, heading rule
 const INK = "#1a1a1a"; // body text and links (dark, underlined)
 const GRAY = "#444444"; // labels and italic subtext
+
+// Keep a heading attached to the content that follows it: if at least this much
+// space isn't available below the heading on the current page, react-pdf moves
+// the heading to the next page (self-limiting — a heading whose whole content
+// fits is never pushed). Stops a heading being stranded on the last line.
+const SECTION_HEADING_KEEP = 54; // section headings (a few lines of content)
+const SUBHEADING_KEEP = 40; // entry / degree headers (sub-line + first lines)
 
 const styles = StyleSheet.create({
   page: {
@@ -116,9 +125,9 @@ function joinNonEmpty(parts: (string | undefined)[], sep: string): string {
 
 /* ------------------------------- primitives ------------------------------- */
 
-function Bullet({ children }: { children: ReactNode }) {
+function Bullet({ children, style }: { children: ReactNode; style?: ViewStyle }) {
   return (
-    <View style={styles.bulletRow} wrap={false}>
+    <View style={[styles.bulletRow, style]} wrap={false}>
       <Text style={styles.bulletDot}>•</Text>
       <Text style={styles.bulletText}>{children}</Text>
     </View>
@@ -189,187 +198,193 @@ function ResumeHeader({ info }: { info: Record<string, unknown> }) {
   );
 }
 
-function SkillsSection({ value }: { value: unknown }) {
-  return (
-    <View>
-      {asArray(value).map((row, i) => {
-        const r = asObject(row);
-        const category = asString(get(r, "category", "name", "heading"));
-        const skills = asArray(get(r, "skills", "items")).map(asString).filter(Boolean);
-        if (!category && !skills.length) return null;
-        return (
-          <Text key={i} style={styles.skillRow}>
-            {category ? <Text style={styles.bold}>{category}: </Text> : null}
-            {skills.join(", ")}
-          </Text>
-        );
-      })}
-    </View>
-  );
-}
+/*
+ * Section content is emitted as a FLAT list of block elements (not wrapped in a
+ * per-section container) so that every heading and sub-heading is a direct Page
+ * child. react-pdf's keep-with-next (minPresenceAhead) only moves an element to
+ * the next page when it has earlier siblings on the page, so nesting a heading as
+ * the first child of a wrapper silently disables it. Margins are reproduced on
+ * the flat blocks so the visual spacing is identical to the nested layout.
+ */
 
-function ExperienceSection({ value }: { value: unknown }) {
-  return (
-    <View>
-      {asArray(value).map((item, i) => {
-        const e = asObject(item);
-        const jobTitle = asString(get(e, "jobTitle", "title", "role"));
-        const company = asString(get(e, "company", "employer"));
-        const dates = joinNonEmpty([asString(get(e, "startDate")), asString(get(e, "endDate"))], " – ");
-        const location = asString(get(e, "location"));
-        const workMode = asString(get(e, "workMode", "work_mode"));
-        const sub = workMode ? joinNonEmpty([location], "") + (location ? ` (${workMode})` : workMode) : location;
-        const bullets = asArray(get(e, "bullets", "responsibilities")).map(asString).filter(Boolean);
-        return (
-          <View key={i} style={styles.entry}>
-            <View style={styles.entryHeadRow}>
-              <Text style={styles.entryTitle}>{joinNonEmpty([jobTitle, company], " | ")}</Text>
-              {dates ? <Text style={styles.entryDates}>{dates}</Text> : null}
-            </View>
-            {sub ? <Text style={styles.entrySub}>{sub}</Text> : null}
-            {bullets.map((b, j) => (
-              <Bullet key={j}>{b}</Bullet>
-            ))}
-          </View>
-        );
-      })}
-    </View>
-  );
-}
-
-function ProjectsSection({ value }: { value: unknown }) {
-  return (
-    <View>
-      {asArray(value).map((item, i) => {
-        const p = asObject(item);
-        const name = asString(get(p, "name", "title"));
-        const subtitle = asString(get(p, "subtitle"));
-        const urls = asArray(get(p, "urls", "links")).map(asString).filter(Boolean);
-        const techStack = asArray(get(p, "techStack", "tech_stack")).map(asString).filter(Boolean);
-        const bullets = asArray(get(p, "bullets")).map(asString).filter(Boolean);
-        return (
-          <View key={i} style={styles.entry} wrap={false}>
-            <Text style={styles.projectTitle}>{joinNonEmpty([name, subtitle], " | ")}</Text>
-            {urls.length ? (
-              <Text style={styles.projectLinks}>
-                {urls.map((u, j) => (
-                  <Text key={j}>
-                    {j > 0 ? <Text> | </Text> : null}
-                    <Link style={styles.link} src={u}>
-                      {u}
-                    </Link>
-                  </Text>
-                ))}
-              </Text>
-            ) : null}
-            {techStack.length ? (
-              <Text style={styles.projectTech}>
-                <Text style={styles.bold}>Tech Stack: </Text>
-                {techStack.join(", ")}
-              </Text>
-            ) : null}
-            {bullets.map((b, j) => (
-              <Bullet key={j}>{b}</Bullet>
-            ))}
-          </View>
-        );
-      })}
-    </View>
-  );
-}
-
-function EducationSection({ value }: { value: unknown }) {
-  return (
-    <View>
-      {asArray(value).map((item, i) => {
-        const e = asObject(item);
-        const degree = asString(get(e, "degree"));
-        const institution = asString(get(e, "institution", "school"));
-        const location = asString(get(e, "location"));
-        const dates = joinNonEmpty([asString(get(e, "startDate")), asString(get(e, "endDate"))], " – ");
-        const sub = joinNonEmpty([joinNonEmpty([institution, location], ", "), dates], " | ");
-        return (
-          <View key={i} style={{ marginBottom: 4 }}>
-            {degree ? <Text style={[styles.projectTitle, { marginTop: 4 }]}>{degree}</Text> : null}
-            {sub ? <Text style={styles.entrySub}>{sub}</Text> : null}
-          </View>
-        );
-      })}
-    </View>
-  );
-}
-
-/** Array of { title, description } rendered as bold-title bullets. */
-function TitledBulletsSection({ value }: { value: unknown }) {
-  return (
-    <View>
-      {asArray(value).map((item, i) => {
-        const o = asObject(item);
-        const title = asString(get(o, "title", "name"));
-        const description = asString(get(o, "description", "detail"));
-        return (
-          <Bullet key={i}>
-            {title ? <Text style={styles.bold}>{title}{description ? ": " : ""}</Text> : null}
-            {description}
-          </Bullet>
-        );
-      })}
-    </View>
-  );
-}
-
-/** Classify a resume section by the shape of its value so layout is schema-faithful. */
-function ResumeSectionBody({ value }: { value: unknown }) {
-  if (typeof value === "string") return <Text style={styles.paragraph}>{value}</Text>;
-
-  if (Array.isArray(value)) {
-    if (value.every((v) => typeof v === "string")) {
+function skillBlocks(value: unknown, kp: string): ReactNode[] {
+  return asArray(value)
+    .map((row, i) => {
+      const r = asObject(row);
+      const category = asString(get(r, "category", "name", "heading"));
+      const skills = asArray(get(r, "skills", "items")).map(asString).filter(Boolean);
+      if (!category && !skills.length) return null;
       return (
-        <View>
-          {value.map((v, i) => (
-            <Bullet key={i}>{asString(v)}</Bullet>
-          ))}
-        </View>
+        <Text key={`${kp}-${i}`} style={styles.skillRow}>
+          {category ? <Text style={styles.bold}>{category}: </Text> : null}
+          {skills.join(", ")}
+        </Text>
+      );
+    })
+    .filter(Boolean);
+}
+
+function experienceBlocks(value: unknown, kp: string): ReactNode[] {
+  const out: ReactNode[] = [];
+  asArray(value).forEach((item, i) => {
+    const e = asObject(item);
+    const jobTitle = asString(get(e, "jobTitle", "title", "role"));
+    const company = asString(get(e, "company", "employer"));
+    const dates = joinNonEmpty([asString(get(e, "startDate")), asString(get(e, "endDate"))], " – ");
+    const location = asString(get(e, "location"));
+    const workMode = asString(get(e, "workMode", "work_mode"));
+    const sub = workMode ? joinNonEmpty([location], "") + (location ? ` (${workMode})` : workMode) : location;
+    const bullets = asArray(get(e, "bullets", "responsibilities")).map(asString).filter(Boolean);
+    // The header keeps with its sub-line and first bullet (minPresenceAhead). The
+    // 7pt gap the entry container used to provide is carried on the last bullet's
+    // marginBottom, so the flattened spacing matches the previous layout exactly.
+    out.push(
+      <View key={`${kp}-${i}-h`} style={styles.entryHeadRow} minPresenceAhead={SUBHEADING_KEEP}>
+        <Text style={styles.entryTitle}>{joinNonEmpty([jobTitle, company], " | ")}</Text>
+        {dates ? <Text style={styles.entryDates}>{dates}</Text> : null}
+      </View>,
+    );
+    if (sub) {
+      out.push(
+        <Text key={`${kp}-${i}-s`} style={styles.entrySub}>
+          {sub}
+        </Text>,
       );
     }
-    const first = asObject(value[0]);
-    if ("skills" in first || ("category" in first && !("bullets" in first))) return <SkillsSection value={value} />;
-    if ("jobTitle" in first || "company" in first) return <ExperienceSection value={value} />;
-    if ("techStack" in first || "tech_stack" in first || ("name" in first && "bullets" in first)) return <ProjectsSection value={value} />;
-    if ("degree" in first || "institution" in first) return <EducationSection value={value} />;
-    if ("title" in first || "description" in first) return <TitledBulletsSection value={value} />;
-    // Unknown array of objects: render each object's primitive fields.
+    bullets.forEach((b, j) =>
+      out.push(
+        <Bullet key={`${kp}-${i}-b${j}`} style={j === bullets.length - 1 ? { marginBottom: 7 } : undefined}>
+          {b}
+        </Bullet>,
+      ),
+    );
+  });
+  return out;
+}
+
+function projectBlocks(value: unknown, kp: string): ReactNode[] {
+  // Each project stays together on one page (wrap={false}); the section heading
+  // keeps with the first project via minPresenceAhead.
+  return asArray(value).map((item, i) => {
+    const p = asObject(item);
+    const name = asString(get(p, "name", "title"));
+    const subtitle = asString(get(p, "subtitle"));
+    const urls = asArray(get(p, "urls", "links")).map(asString).filter(Boolean);
+    const techStack = asArray(get(p, "techStack", "tech_stack")).map(asString).filter(Boolean);
+    const bullets = asArray(get(p, "bullets")).map(asString).filter(Boolean);
     return (
-      <View>
-        {value.map((item, i) => (
-          <View key={i} style={{ marginBottom: 4 }}>
-            {Object.entries(asObject(item)).map(([k, v]) =>
-              typeof v === "string" ? (
-                <Text key={k} style={styles.paragraph}>
-                  <Text style={styles.bold}>{k}: </Text>
-                  {v}
-                </Text>
-              ) : null,
-            )}
-          </View>
+      <View key={`${kp}-${i}`} style={styles.entry} wrap={false}>
+        <Text style={styles.projectTitle}>{joinNonEmpty([name, subtitle], " | ")}</Text>
+        {urls.length ? (
+          <Text style={styles.projectLinks}>
+            {urls.map((u, j) => (
+              <Text key={j}>
+                {j > 0 ? <Text> | </Text> : null}
+                <Link style={styles.link} src={u}>
+                  {u}
+                </Link>
+              </Text>
+            ))}
+          </Text>
+        ) : null}
+        {techStack.length ? (
+          <Text style={styles.projectTech}>
+            <Text style={styles.bold}>Tech Stack: </Text>
+            {techStack.join(", ")}
+          </Text>
+        ) : null}
+        {bullets.map((b, j) => (
+          <Bullet key={j}>{b}</Bullet>
         ))}
       </View>
     );
+  });
+}
+
+function educationBlocks(value: unknown, kp: string): ReactNode[] {
+  // Degree + institution stay together (wrap={false}); the section heading keeps
+  // with the first entry via minPresenceAhead.
+  return asArray(value).map((item, i) => {
+    const e = asObject(item);
+    const degree = asString(get(e, "degree"));
+    const institution = asString(get(e, "institution", "school"));
+    const location = asString(get(e, "location"));
+    const dates = joinNonEmpty([asString(get(e, "startDate")), asString(get(e, "endDate"))], " – ");
+    const sub = joinNonEmpty([joinNonEmpty([institution, location], ", "), dates], " | ");
+    return (
+      <View key={`${kp}-${i}`} style={{ marginBottom: 4 }} wrap={false}>
+        {degree ? <Text style={[styles.projectTitle, { marginTop: 4 }]}>{degree}</Text> : null}
+        {sub ? <Text style={styles.entrySub}>{sub}</Text> : null}
+      </View>
+    );
+  });
+}
+
+/** Array of { title, description } rendered as bold-title bullets. */
+function titledBulletBlocks(value: unknown, kp: string): ReactNode[] {
+  return asArray(value).map((item, i) => {
+    const o = asObject(item);
+    const title = asString(get(o, "title", "name"));
+    const description = asString(get(o, "description", "detail"));
+    return (
+      <Bullet key={`${kp}-${i}`}>
+        {title ? (
+          <Text style={styles.bold}>
+            {title}
+            {description ? ": " : ""}
+          </Text>
+        ) : null}
+        {description}
+      </Bullet>
+    );
+  });
+}
+
+/** Classify a resume section by the shape of its value (schema-faithful) and
+ *  return its content as a flat list of blocks. */
+function sectionBlocks(value: unknown, kp: string): ReactNode[] {
+  if (typeof value === "string") {
+    return [
+      <Text key={`${kp}-p`} style={styles.paragraph}>
+        {value}
+      </Text>,
+    ];
+  }
+
+  if (Array.isArray(value)) {
+    if (value.every((v) => typeof v === "string")) {
+      return value.map((v, i) => <Bullet key={`${kp}-${i}`}>{asString(v)}</Bullet>);
+    }
+    const first = asObject(value[0]);
+    if ("skills" in first || ("category" in first && !("bullets" in first))) return skillBlocks(value, kp);
+    if ("jobTitle" in first || "company" in first) return experienceBlocks(value, kp);
+    if ("techStack" in first || "tech_stack" in first || ("name" in first && "bullets" in first)) return projectBlocks(value, kp);
+    if ("degree" in first || "institution" in first) return educationBlocks(value, kp);
+    if ("title" in first || "description" in first) return titledBulletBlocks(value, kp);
+    // Unknown array of objects: render each object's primitive fields.
+    return asArray(value).map((item, i) => (
+      <View key={`${kp}-${i}`} style={{ marginBottom: 4 }} wrap={false}>
+        {Object.entries(asObject(item)).map(([k, v]) =>
+          typeof v === "string" ? (
+            <Text key={k} style={styles.paragraph}>
+              <Text style={styles.bold}>{k}: </Text>
+              {v}
+            </Text>
+          ) : null,
+        )}
+      </View>
+    ));
   }
 
   // Unknown object: render primitive entries.
-  return (
-    <View>
-      {Object.entries(asObject(value)).map(([k, v]) =>
-        typeof v === "string" ? (
-          <Text key={k} style={styles.paragraph}>
-            <Text style={styles.bold}>{k}: </Text>
-            {v}
-          </Text>
-        ) : null,
-      )}
-    </View>
-  );
+  return Object.entries(asObject(value))
+    .filter(([, v]) => typeof v === "string")
+    .map(([k, v]) => (
+      <Text key={`${kp}-${k}`} style={styles.paragraph}>
+        <Text style={styles.bold}>{k}: </Text>
+        {String(v)}
+      </Text>
+    ));
 }
 
 function ResumeDocument({ data }: { data: Record<string, unknown> }) {
@@ -379,19 +394,21 @@ function ResumeDocument({ data }: { data: Record<string, unknown> }) {
   const sections = Object.entries(data).filter(
     ([k]) => !infoKeyNorm.has(k.toLowerCase().replace(/[^a-z0-9]+/g, "")),
   );
+  // Flat block list under the Page (see note above) so keep-with-next works.
+  const blocks: ReactNode[] = [<ResumeHeader key="__header" info={info} />];
+  for (const [key, value] of sections) {
+    if (value == null || (Array.isArray(value) && value.length === 0) || value === "") continue;
+    blocks.push(
+      <Text key={`${key}__h`} style={styles.sectionHeading} minPresenceAhead={SECTION_HEADING_KEEP}>
+        {key}
+      </Text>,
+    );
+    blocks.push(...sectionBlocks(value, key));
+  }
   return (
     <Document>
       <Page size="A4" style={styles.page}>
-        <ResumeHeader info={info} />
-        {sections.map(([key, value]) => {
-          if (value == null || (Array.isArray(value) && value.length === 0) || value === "") return null;
-          return (
-            <View key={key}>
-              <Text style={styles.sectionHeading}>{key}</Text>
-              <ResumeSectionBody value={value} />
-            </View>
-          );
-        })}
+        {blocks}
       </Page>
     </Document>
   );
