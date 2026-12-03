@@ -1,10 +1,10 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { ConfigError, getProviderConfig } from "@/lib/env";
-import { AppError } from "@/lib/errors";
+import { AppError, notFound } from "@/lib/errors";
 import { MAX_JD_CHARS, MIN_JD_CHARS, normalizeText } from "@/lib/validation";
 import { getStepReadiness } from "@/services/prompts/PromptService";
-import type { ProcessingRun, ProcessingRunSummary } from "@/types/processing";
+import type { ProcessingRun, ProcessingRunSummary, RunViewer } from "@/types/processing";
 import { isPipelineRunning } from "./ProcessingPipeline";
 import * as repo from "./ProcessingRepository";
 import { listSteps } from "./registry";
@@ -114,8 +114,21 @@ export async function startProcessing(input: {
   return repo.getRun(created.id as string);
 }
 
+/**
+ * Enforce per-user access to a run. Admins may access any run; business
+ * developers only runs they created. A run owned by someone else is reported as
+ * "not found" so its existence is not revealed. The viewer identity comes from
+ * the authenticated session — never from client-supplied ids.
+ */
+export async function assertRunAccess(viewer: RunViewer, id: string): Promise<void> {
+  const owner = await repo.findRunOwner(id);
+  if (!owner) throw notFound("Processing run");
+  if (viewer.role !== "admin" && owner.profileId !== viewer.id) throw notFound("Processing run");
+}
+
 /** Re-run a failed run from its first unfinished step, keeping completed results. */
-export async function retryProcessing(id: string): Promise<ProcessingRun> {
+export async function retryProcessing(viewer: RunViewer, id: string): Promise<ProcessingRun> {
+  await assertRunAccess(viewer, id);
   const run = await repo.getRun(id);
   if (run.status === "completed") {
     throw new AppError("INVALID_STATE", "This run already completed successfully.", 409);
@@ -130,17 +143,22 @@ export async function retryProcessing(id: string): Promise<ProcessingRun> {
   return repo.getRun(id);
 }
 
-export async function getProcessing(id: string): Promise<ProcessingRun> {
+export async function getProcessing(viewer: RunViewer, id: string): Promise<ProcessingRun> {
   await repo.recoverStaleRuns();
+  await assertRunAccess(viewer, id);
   return repo.getRun(id);
 }
 
-export async function listProcessing(limit?: number): Promise<{ runs: ProcessingRunSummary[]; hasMore: boolean }> {
+export async function listProcessing(
+  viewer: RunViewer,
+  limit?: number,
+): Promise<{ runs: ProcessingRunSummary[]; hasMore: boolean }> {
   await repo.recoverStaleRuns();
-  return repo.listRuns(limit);
+  return repo.listRuns(viewer, limit);
 }
 
-export async function deleteProcessing(id: string): Promise<void> {
+export async function deleteProcessing(viewer: RunViewer, id: string): Promise<void> {
+  await assertRunAccess(viewer, id);
   if (isPipelineRunning(id)) {
     throw new AppError("INVALID_STATE", "A run cannot be deleted while it is processing.", 409);
   }

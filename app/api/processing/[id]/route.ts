@@ -5,14 +5,14 @@ import { deleteProcessing, getProcessing } from "@/services/processing/Processin
 type Ctx = RouteContext<"/api/processing/[id]">;
 
 export const GET = handle("api/processing/[id]", async (_req: Request, ctx: Ctx) => {
-  await requireProfile();
+  const profile = await requireProfile();
   const { id } = await ctx.params;
-  return json({ run: await getProcessing(id) });
+  return json({ run: await getProcessing(profile, id) });
 });
 
 export const DELETE = handle("api/processing/[id]", async (_req: Request, ctx: Ctx) => {
-  await requireProfile();
+  const profile = await requireProfile();
   const { id } = await ctx.params;
-  await deleteProcessing(id);
+  await deleteProcessing(profile, id);
   return new Response(null, { status: 204 });
 });

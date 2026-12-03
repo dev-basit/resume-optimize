@@ -140,3 +140,25 @@ export function PromptListSkeleton() {
     </div>
   );
 }
+
+/** Job History: a table of processing-history rows. */
+export function JobHistoryTableSkeleton({ rows = 8 }: { rows?: number }) {
+  return (
+    <div className={cx(CARD, "overflow-hidden")}>
+      <Busy label="Loading job history" />
+      <div className="divide-y divide-zinc-100 dark:divide-zinc-800">
+        {Array.from({ length: rows }, (_, i) => (
+          <div key={i} className="flex items-center gap-4 px-4 py-3.5">
+            <div className="min-w-0 flex-1 space-y-1.5">
+              <Skeleton className="h-4 w-1/2" />
+              <Skeleton className="h-3 w-1/3" />
+            </div>
+            <Skeleton className="hidden h-5 w-24 rounded-full sm:block" />
+            <Skeleton className="hidden h-4 w-28 md:block" />
+            <Skeleton className="h-4 w-20" />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}

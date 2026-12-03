@@ -2,7 +2,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { type Db, nowIso, prisma, TX_OPTIONS } from "@/lib/database/prisma";
 import { notFound } from "@/lib/errors";
-import type { ProcessingRun, ProcessingStatus, ProcessingRunSummary, StepRun, StepStatus } from "@/types/processing";
+import type { ProcessingRun, ProcessingStatus, ProcessingRunSummary, RunViewer, StepRun, StepStatus } from "@/types/processing";
 import type { PromptSnapshot } from "@/types/prompt";
 import { getJobResults } from "./JobResultsRepository";
 import { getStep } from "./registry";
@@ -125,13 +125,20 @@ export async function getRun(id: string): Promise<ProcessingRun> {
   };
 }
 
+/** The owner (creating profile) of a run, or null if the run does not exist. */
+export async function findRunOwner(id: string): Promise<{ profileId: string | null } | null> {
+  return prisma.processingRun.findUnique({ where: { id }, select: { profileId: true } });
+}
+
 /**
  * A page of recent runs (newest first). Fetches one extra row to report whether
- * more exist, so the UI can paginate without loading the whole history.
+ * more exist, so the UI can paginate without loading the whole history. Business
+ * developers only see runs they created; admins see every user's runs.
  */
-export async function listRuns(limit = 20): Promise<{ runs: ProcessingRunSummary[]; hasMore: boolean }> {
+export async function listRuns(viewer: RunViewer, limit = 20): Promise<{ runs: ProcessingRunSummary[]; hasMore: boolean }> {
   const take = Math.max(1, limit);
-  const rows = await prisma.processingRun.findMany({ orderBy: { createdAt: "desc" }, take: take + 1 });
+  const where = viewer.role === "admin" ? {} : { profileId: viewer.id };
+  const rows = await prisma.processingRun.findMany({ where, orderBy: { createdAt: "desc" }, take: take + 1 });
   const hasMore = rows.length > take;
   const runs = (hasMore ? rows.slice(0, take) : rows).map((r) => ({
     id: r.id,

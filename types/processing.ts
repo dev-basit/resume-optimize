@@ -1,7 +1,18 @@
+import type { Role } from "./profile";
 import type { PromptSnapshot } from "./prompt";
 
 export type ProcessingStatus = "pending" | "running" | "completed" | "failed";
 export type StepStatus = "pending" | "running" | "completed" | "failed" | "skipped";
+
+/**
+ * Who is requesting run data. Used to scope queries to the owner: business
+ * developers see only runs they created; admins see everyone's. The identity is
+ * always derived from the authenticated session, never from client input.
+ */
+export interface RunViewer {
+  id: string;
+  role: Role;
+}
 
 /** A variable a step makes available to its prompt as {{name}}. */
 export interface StepVariable {

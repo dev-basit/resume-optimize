@@ -24,6 +24,11 @@ const NAV: NavItem[] = [
     icon: <path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M4 12h10M4 18h7m9-4-4 4-2-2" />,
   },
   {
+    href: "/job-history",
+    label: "Job History",
+    icon: <path strokeLinecap="round" strokeLinejoin="round" d="M12 8v4l2.5 2.5M3.05 11a9 9 0 1 1 .5 4m-.5 4v-4m0 0h4" />,
+  },
+  {
     href: "/prompts",
     label: "Prompts",
     adminOnly: true,

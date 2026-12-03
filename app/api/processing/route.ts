@@ -13,10 +13,11 @@ const MAX_RUNS_LIMIT = 200;
 
 /** A page of recent runs plus whether processing can start (prompts + AI configuration). */
 export const GET = handle("api/processing", async (request: Request) => {
-  await requireProfile();
+  const profile = await requireProfile();
   const raw = Number(new URL(request.url).searchParams.get("limit"));
   const limit = Number.isFinite(raw) && raw > 0 ? Math.min(Math.floor(raw), MAX_RUNS_LIMIT) : DEFAULT_RUNS_LIMIT;
-  const { runs, hasMore } = await listProcessing(limit);
+  // Business developers see only their own runs; admins see every user's.
+  const { runs, hasMore } = await listProcessing(profile, limit);
   return json({ runs, hasMore, steps: await getStepReadiness(), problems: await checkPreconditions() });
 });
 
