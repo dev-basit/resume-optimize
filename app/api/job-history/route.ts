@@ -23,6 +23,10 @@ export const GET = handle("api/job-history", async (request: Request) => {
     pageSize: Number.isFinite(pageSize) && pageSize > 0 ? pageSize : JOB_HISTORY_DEFAULT_PAGE_SIZE,
     profileId,
     sort,
+    search: params.get("q") || undefined,
+    domain: params.get("domain") || undefined,
+    from: params.get("from") || undefined,
+    to: params.get("to") || undefined,
   });
   return json(result);
 });

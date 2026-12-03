@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "@/lib/database/prisma";
+import { Prisma, prisma } from "@/lib/database/prisma";
 import { toRole } from "@/services/profiles/ProfileService";
 import type { ProcessingStatus, RunViewer } from "@/types/processing";
 import type { Role } from "@/types/profile";
@@ -60,6 +60,67 @@ export interface JobHistoryQuery {
   /** Admin-only owner filter; ignored for business developers. */
   profileId?: string | null;
   sort?: JobHistorySort;
+  /** Case-insensitive match against the job title. */
+  search?: string;
+  /** Exact engineering_domain value (as stored by the classification step). */
+  domain?: string;
+  /** Inclusive processed-date range, each as YYYY-MM-DD (UTC day boundaries). */
+  from?: string;
+  to?: string;
+}
+
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Turn YYYY-MM-DD bounds into an ISO-8601 string range over createdAt (a UTC ISO column). */
+function buildDateRange(from?: string, to?: string): { gte?: string; lte?: string } | null {
+  const range: { gte?: string; lte?: string } = {};
+  if (from && DATE_RE.test(from)) range.gte = `${from}T00:00:00.000Z`;
+  if (to && DATE_RE.test(to)) range.lte = `${to}T23:59:59.999Z`;
+  return range.gte || range.lte ? range : null;
+}
+
+/** Snake/space-separated domain value to Title Case, e.g. "full_stack_engineering" -> "Full Stack Engineering". */
+function humanizeDomain(value: string): string {
+  return value
+    .split(/[_\s]+/)
+    .filter(Boolean)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(" ");
+}
+
+/** Where-clause shared by the count and the page query, so totals match the rows. */
+function buildWhere(viewer: RunViewer, query: JobHistoryQuery): Prisma.ProcessingRunWhereInput {
+  const where: Prisma.ProcessingRunWhereInput = {};
+
+  // Role-based isolation. Business developers are always restricted to their own
+  // runs; their supplied profileId is ignored so it cannot widen scope. Admins
+  // see all runs, or one owner's runs when a filter is provided.
+  if (viewer.role === "admin") {
+    if (query.profileId) where.profileId = query.profileId;
+  } else {
+    where.profileId = viewer.id;
+  }
+
+  const search = query.search?.trim();
+  if (search) where.jobTitle = { contains: search, mode: "insensitive" };
+
+  const createdAt = buildDateRange(query.from, query.to);
+  if (createdAt) where.createdAt = createdAt;
+
+  // The engineering domain lives inside the classification step's stored JSON
+  // output. Values are normalized snake_case keys written via JSON.stringify, so
+  // a keyed exact-substring match (quotes included) selects the right runs.
+  if (query.domain) {
+    where.steps = {
+      some: {
+        stepId: STACK_CLASSIFICATION_STEP_ID,
+        status: "completed",
+        output: { contains: `"engineering_domain":${JSON.stringify(query.domain)}` },
+      },
+    };
+  }
+
+  return where;
 }
 
 function clampInt(value: number | undefined, fallback: number, min: number, max: number): number {
@@ -86,11 +147,7 @@ export async function listJobHistory(viewer: RunViewer, query: JobHistoryQuery):
   const pageSize = clampInt(query.pageSize, JOB_HISTORY_DEFAULT_PAGE_SIZE, 1, JOB_HISTORY_MAX_PAGE_SIZE);
   const orderDir = query.sort === "oldest" ? "asc" : "desc";
 
-  // Role-based isolation. Business developers are always restricted to their own
-  // runs; their supplied profileId (if any) is ignored so it cannot widen scope.
-  // Admins see all runs, or one owner's runs when a filter is provided.
-  const where =
-    viewer.role === "admin" ? (query.profileId ? { profileId: query.profileId } : {}) : { profileId: viewer.id };
+  const where = buildWhere(viewer, query);
 
   const total = await prisma.processingRun.count({ where });
   const totalPages = total === 0 ? 0 : Math.ceil(total / pageSize);
@@ -140,4 +197,36 @@ export async function listJobHistory(viewer: RunViewer, query: JobHistoryQuery):
   });
 
   return { records, page: safePage, pageSize, total, totalPages };
+}
+
+export interface JobHistoryDomain {
+  /** The raw stored engineering_domain value (used as the filter argument). */
+  value: string;
+  /** Human-friendly label for display. */
+  label: string;
+}
+
+/**
+ * Distinct engineering-domain values present in the viewer's runs, for the
+ * filter dropdown. Scoped the same way as the listing: business developers see
+ * only domains from their own runs; admins see all. Computed in the database
+ * from the classification step's JSON output (no denormalized column needed).
+ */
+export async function listJobHistoryDomains(viewer: RunViewer): Promise<JobHistoryDomain[]> {
+  const scope = viewer.role === "admin" ? Prisma.empty : Prisma.sql`AND r.profile_id = ${viewer.id}`;
+  const rows = await prisma.$queryRaw<{ domain: string | null }[]>`
+    SELECT DISTINCT (s.output::jsonb ->> 'engineering_domain') AS domain
+    FROM step_runs s
+    JOIN processing_runs r ON r.id = s.processing_id
+    WHERE s.step_id = ${STACK_CLASSIFICATION_STEP_ID}
+      AND s.status = 'completed'
+      AND s.output IS NOT NULL
+      AND left(s.output, 1) = '{'
+      ${scope}
+    ORDER BY domain ASC
+  `;
+  return rows
+    .map((r) => r.domain)
+    .filter((d): d is string => typeof d === "string" && d.trim().length > 0)
+    .map((value) => ({ value, label: humanizeDomain(value) }));
 }

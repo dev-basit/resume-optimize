@@ -9,6 +9,7 @@ import type { ProcessingStatus } from "@/types/processing";
 import type { Role } from "@/types/profile";
 
 const PAGE_SIZE = 10;
+const SEARCH_DEBOUNCE_MS = 350;
 
 type Sort = "newest" | "oldest";
 
@@ -45,6 +46,11 @@ interface AdminUser {
   role: Role;
 }
 
+interface DomainOption {
+  value: string;
+  label: string;
+}
+
 const ROLE_LABEL: Record<Role, string> = { admin: "Admin", business_developer: "Business Developer" };
 
 const STATUS_TONE: Record<ProcessingStatus, "neutral" | "success" | "warning" | "danger" | "accent"> = {
@@ -62,10 +68,27 @@ const STATUS_LABEL: Record<ProcessingStatus, string> = {
 
 const formatDateTime = (iso: string) => new Date(iso).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
 
+/** Snake/space-separated domain value to Title Case for display. */
+function humanizeDomain(value: string): string {
+  return value
+    .split(/[_\s]+/)
+    .filter(Boolean)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(" ");
+}
+
 export function JobHistory() {
   const [role, setRole] = useState<Role | null>(null);
   const [users, setUsers] = useState<AdminUser[]>([]);
+  const [domains, setDomains] = useState<DomainOption[]>([]);
+
+  // Filters.
   const [bd, setBd] = useState("");
+  const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [domain, setDomain] = useState("");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
   const [sort, setSort] = useState<Sort>("newest");
   const [page, setPage] = useState(1);
 
@@ -75,8 +98,8 @@ export function JobHistory() {
 
   const isAdmin = role === "admin";
 
-  // Load the signed-in role (to decide whether the owner filter is shown) and,
-  // for admins, the list of users to populate it.
+  // Load the signed-in role (to decide whether the owner filter is shown), the
+  // list of users (admins only, for that filter), and the domain filter options.
   useEffect(() => {
     let active = true;
     (async () => {
@@ -85,12 +108,21 @@ export function JobHistory() {
         if (!active) return;
         const r = me.profile?.role ?? "business_developer";
         setRole(r);
+        const tasks: Promise<unknown>[] = [
+          request<{ domains: DomainOption[] }>("/api/job-history/domains")
+            .then(({ domains }) => active && setDomains(domains))
+            .catch(() => {}),
+        ];
         if (r === "admin") {
-          const { users } = await request<{ users: AdminUser[] }>("/api/admin/users");
-          if (active) setUsers(users);
+          tasks.push(
+            request<{ users: AdminUser[] }>("/api/admin/users")
+              .then(({ users }) => active && setUsers(users))
+              .catch(() => {}),
+          );
         }
+        await Promise.all(tasks);
       } catch {
-        // Data access stays scoped server-side; leave the filter hidden on error.
+        // Data access stays scoped server-side; leave filters minimal on error.
         if (active) setRole("business_developer");
       }
     })();
@@ -99,19 +131,32 @@ export function JobHistory() {
     };
   }, []);
 
+  // Debounce the search box so typing doesn't fire a request per keystroke.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(search);
+      setPage(1);
+    }, SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [search]);
+
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
       const params = new URLSearchParams({ page: String(page), pageSize: String(PAGE_SIZE), sort });
       if (bd) params.set("bd", bd);
+      if (debouncedSearch.trim()) params.set("q", debouncedSearch.trim());
+      if (domain) params.set("domain", domain);
+      if (from) params.set("from", from);
+      if (to) params.set("to", to);
       setData(await request<JobHistoryPage>(`/api/job-history?${params.toString()}`));
     } catch (err) {
       setError(errorMessage(err, "Job history could not be loaded."));
     } finally {
       setLoading(false);
     }
-  }, [page, sort, bd]);
+  }, [page, sort, bd, debouncedSearch, domain, from, to]);
 
   useEffect(() => {
     // Initial and dependency-driven loads from the API (an external system).
@@ -119,15 +164,37 @@ export function JobHistory() {
     void load();
   }, [load]);
 
+  // Filter setters all reset to the first page so paging stays consistent.
   function changeBd(value: string) {
     setBd(value);
     setPage(1);
   }
-
+  function changeDomain(value: string) {
+    setDomain(value);
+    setPage(1);
+  }
+  function changeFrom(value: string) {
+    setFrom(value);
+    setPage(1);
+  }
+  function changeTo(value: string) {
+    setTo(value);
+    setPage(1);
+  }
   function toggleSort() {
     setSort((s) => (s === "newest" ? "oldest" : "newest"));
     setPage(1);
   }
+  function clearFilters() {
+    setSearch("");
+    setDomain("");
+    setFrom("");
+    setTo("");
+    setBd("");
+    setPage(1);
+  }
+
+  const anyFilterActive = Boolean(search || domain || from || to || bd);
 
   const total = data?.total ?? 0;
   const totalPages = data?.totalPages ?? 0;
@@ -143,7 +210,7 @@ export function JobHistory() {
         title="Job History"
         description={
           isAdmin
-            ? "Processing history across all business developers. Filter by a specific user to narrow the list."
+            ? "Processing history across all business developers. Filter by user, domain, date, or job title."
             : "Your processing history — the jobs you have run, newest first."
         }
         actions={
@@ -154,13 +221,55 @@ export function JobHistory() {
         }
       />
 
-      {isAdmin ? (
-        <div className="mb-4 flex flex-wrap items-end gap-3">
-          <div className="min-w-56">
-            <label htmlFor="bd-filter" className={labelStyles}>
+      <div className="mb-4 flex flex-wrap items-end gap-3">
+        <div className="min-w-[12rem] flex-1">
+          <label htmlFor="jh-search" className={labelStyles}>
+            Search job
+          </label>
+          <input
+            id="jh-search"
+            type="search"
+            className={inputStyles}
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search by job title…"
+          />
+        </div>
+
+        <div className="w-full sm:w-52">
+          <label htmlFor="jh-domain" className={labelStyles}>
+            Engineering domain
+          </label>
+          <select id="jh-domain" className={inputStyles} value={domain} onChange={(e) => changeDomain(e.target.value)}>
+            <option value="">All domains</option>
+            {domains.map((d) => (
+              <option key={d.value} value={d.value}>
+                {d.label}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="w-36">
+          <label htmlFor="jh-from" className={labelStyles}>
+            From
+          </label>
+          <input id="jh-from" type="date" className={inputStyles} value={from} max={to || undefined} onChange={(e) => changeFrom(e.target.value)} />
+        </div>
+
+        <div className="w-36">
+          <label htmlFor="jh-to" className={labelStyles}>
+            To
+          </label>
+          <input id="jh-to" type="date" className={inputStyles} value={to} min={from || undefined} onChange={(e) => changeTo(e.target.value)} />
+        </div>
+
+        {isAdmin ? (
+          <div className="w-full sm:w-56">
+            <label htmlFor="jh-bd" className={labelStyles}>
               Business developer
             </label>
-            <select id="bd-filter" className={inputStyles} value={bd} onChange={(e) => changeBd(e.target.value)}>
+            <select id="jh-bd" className={inputStyles} value={bd} onChange={(e) => changeBd(e.target.value)}>
               <option value="">All business developers</option>
               {users.map((u) => (
                 <option key={u.id} value={u.id}>
@@ -169,13 +278,14 @@ export function JobHistory() {
               ))}
             </select>
           </div>
-          {bd ? (
-            <button type="button" className={buttonStyles.ghost} onClick={() => changeBd("")}>
-              Clear filter
-            </button>
-          ) : null}
-        </div>
-      ) : null}
+        ) : null}
+
+        {anyFilterActive ? (
+          <button type="button" className={buttonStyles.ghost} onClick={clearFilters}>
+            Clear filters
+          </button>
+        ) : null}
+      </div>
 
       {error ? (
         <div className="mb-4">
@@ -187,10 +297,10 @@ export function JobHistory() {
         <JobHistoryTableSkeleton />
       ) : !data || data.records.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-zinc-300 bg-white px-6 py-16 text-center dark:border-zinc-700 dark:bg-zinc-900">
-          <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100">No processed jobs yet</p>
+          <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100">No processed jobs found</p>
           <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
-            {isAdmin && bd
-              ? "This business developer has not processed any jobs yet."
+            {anyFilterActive
+              ? "No jobs match the current filters. Try clearing or widening them."
               : isAdmin
                 ? "No jobs have been processed yet."
                 : "Run a job from the Generate screen and it will appear here."}
@@ -198,12 +308,12 @@ export function JobHistory() {
         </div>
       ) : (
         <div className={cx("rounded-2xl border border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-900", loading && "opacity-60")}>
-          <div className="h-[75vh] overflow-auto [scrollbar-width:thin]">
+          <div className="h-[65vh] overflow-auto [scrollbar-width:thin]">
             <table className="w-full min-w-[48rem] border-collapse text-left text-sm">
               <thead className="sticky top-0 z-10 bg-white dark:bg-zinc-900">
                 <tr className="border-b border-zinc-200 text-xs uppercase tracking-wide text-zinc-500 shadow-[0_1px_0_0_#e4e4e7] dark:border-zinc-800 dark:text-zinc-400 dark:shadow-[0_1px_0_0_#27272a]">
                   <th scope="col" className="px-4 py-3 font-medium">Job</th>
-                  <th scope="col" className="px-4 py-3 font-medium">Category</th>
+                  <th scope="col" className="px-4 py-3 font-medium">Engineering Domain</th>
                   <th scope="col" className="px-4 py-3 font-medium">Status</th>
                   <th scope="col" className="px-4 py-3 font-medium">Experience</th>
                   {isAdmin ? <th scope="col" className="px-4 py-3 font-medium">Created by</th> : null}
@@ -246,7 +356,7 @@ export function JobHistory() {
                     </td>
                     <td className="px-4 py-3">
                       {r.jobCategory ? (
-                        <span className="text-zinc-800 dark:text-zinc-200">{r.jobCategory}</span>
+                        <span className="text-zinc-800 dark:text-zinc-200">{humanizeDomain(r.jobCategory)}</span>
                       ) : (
                         <span className="text-zinc-400 dark:text-zinc-500">—</span>
                       )}

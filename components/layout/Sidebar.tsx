@@ -30,7 +30,7 @@ const NAV: NavItem[] = [
   },
   {
     href: "/profiles",
-    label: "Profiles",
+    label: "Resume Profiles",
     adminOnly: true,
     icon: <path strokeLinecap="round" strokeLinejoin="round" d="M15.5 8.5a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0ZM4.5 19.5a7.5 7.5 0 0 1 15 0" />,
   },
@@ -56,7 +56,7 @@ const NAV: NavItem[] = [
   },
   {
     href: "/admin",
-    label: "Admin",
+    label: "Users",
     adminOnly: true,
     icon: <path strokeLinecap="round" strokeLinejoin="round" d="M12 3 5 6v5c0 4.4 3 7.4 7 9 4-1.6 7-4.6 7-9V6l-7-3Zm-2 8.5 1.5 1.5 3-3" />,
   },
