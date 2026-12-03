@@ -4,13 +4,14 @@ import { hashPassword } from "@/lib/auth/password";
 import { isUniqueViolation, nowIso, prisma } from "@/lib/database/prisma";
 import { AppError, notFound } from "@/lib/errors";
 import { normalizeJsonText, parseJson } from "@/lib/jsonValue";
-import type { Profile, ThemePreference } from "@/types/profile";
+import type { Profile, Role, ThemePreference } from "@/types/profile";
 
 interface ProfileRow {
   id: string;
   username: string;
   profileInfoJson: string;
   themePreference: string | null;
+  role: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -22,12 +23,18 @@ function toThemePreference(value: string | null): ThemePreference | null {
   return value === "dark" || value === "light" ? value : null;
 }
 
+/** Narrow a stored role; anything unexpected is treated as the default role. */
+export function toRole(value: string | null | undefined): Role {
+  return value === "admin" ? "admin" : "business_developer";
+}
+
 function toProfile(row: ProfileRow): Profile {
   return {
     id: row.id,
     username: row.username,
     profileInfo: parseJson(row.profileInfoJson),
     themePreference: toThemePreference(row.themePreference),
+    role: toRole(row.role),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -45,7 +52,7 @@ function validateUsername(raw: unknown): string {
   return username;
 }
 
-function validatePassword(raw: unknown): string {
+export function validatePassword(raw: unknown): string {
   const password = typeof raw === "string" ? raw : "";
   if (password.length < 4) throw new AppError("VALIDATION_ERROR", "Password must be at least 4 characters.", 400, { password: "At least 4 characters." });
   if (password.length > 200) throw new AppError("VALIDATION_ERROR", "Password is too long.", 400, { password: "Too long." });

@@ -1,5 +1,6 @@
 import "server-only";
 import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { AppError } from "@/lib/errors";
 import { getProfileByToken } from "@/services/auth/AuthService";
@@ -39,4 +40,25 @@ export async function requireProfile(): Promise<Profile> {
   const profile = await getCurrentProfile();
   if (!profile) throw new AppError("UNAUTHORIZED", "You must sign in to do that.", 401);
   return profile;
+}
+
+/** The signed-in admin, or a 401/403 AppError. For admin-only API routes. */
+export async function requireAdmin(): Promise<Profile> {
+  const profile = await requireProfile();
+  if (profile.role !== "admin") {
+    throw new AppError("FORBIDDEN", "This action requires an administrator account.", 403);
+  }
+  return profile;
+}
+
+/**
+ * Guard for admin-only pages: non-admins are redirected to the dashboard and
+ * signed-out visitors to login. Call at the top of an admin page's server
+ * component before rendering any admin UI.
+ */
+export async function requireAdminPage(): Promise<void> {
+  await connection();
+  const profile = await getCurrentProfile().catch(() => null);
+  if (!profile) redirect("/login");
+  if (profile.role !== "admin") redirect("/dashboard");
 }

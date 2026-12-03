@@ -1,4 +1,4 @@
-import { requireProfile } from "@/lib/auth/session";
+import { requireAdmin } from "@/lib/auth/session";
 import { AppError } from "@/lib/errors";
 import { handle, json } from "@/lib/http";
 import { deleteLayout, getLayout, saveLayout } from "@/services/pdfLayouts/PdfLayoutService";
@@ -15,12 +15,12 @@ async function docType(ctx: Ctx) {
 }
 
 export const GET = handle("api/pdf-layouts/[type]", async (_req: Request, ctx: Ctx) => {
-  await requireProfile();
+  await requireAdmin();
   return json({ layout: await getLayout(await docType(ctx)) });
 });
 
 export const PUT = handle("api/pdf-layouts/[type]", async (request: Request, ctx: Ctx) => {
-  await requireProfile();
+  await requireAdmin();
   const type = await docType(ctx);
 
   const form = await request.formData();
@@ -42,7 +42,7 @@ export const PUT = handle("api/pdf-layouts/[type]", async (request: Request, ctx
 });
 
 export const DELETE = handle("api/pdf-layouts/[type]", async (_req: Request, ctx: Ctx) => {
-  await requireProfile();
+  await requireAdmin();
   await deleteLayout(await docType(ctx));
   return new Response(null, { status: 204 });
 });

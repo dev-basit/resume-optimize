@@ -12,6 +12,8 @@ interface NavItem {
   icon: ReactNode;
   /** Only highlight on this exact path, not on longer paths beneath it. */
   exact?: boolean;
+  /** Shown only to admins (also enforced server-side on the page and APIs). */
+  adminOnly?: boolean;
 }
 
 const NAV: NavItem[] = [
@@ -36,6 +38,7 @@ const NAV: NavItem[] = [
   {
     href: "/prompts",
     label: "Prompts",
+    adminOnly: true,
     icon: (
       <path strokeLinecap="round" strokeLinejoin="round" d="M8 9h8M8 13h5m-7 7 3-3h9a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2" />
     ),
@@ -43,17 +46,26 @@ const NAV: NavItem[] = [
   {
     href: "/profiles",
     label: "Profiles",
+    adminOnly: true,
     icon: <path strokeLinecap="round" strokeLinejoin="round" d="M15.5 8.5a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0ZM4.5 19.5a7.5 7.5 0 0 1 15 0" />,
   },
   {
     href: "/engineering-domains",
     label: "Engineering Domains",
+    adminOnly: true,
     icon: <path strokeLinecap="round" strokeLinejoin="round" d="M4 5h6v6H4zM14 5h6v6h-6zM4 15h6v6H4zM14 15h6v6h-6z" />,
   },
   {
     href: "/pdf-layouts",
     label: "PDF Layouts",
+    adminOnly: true,
     icon: <path strokeLinecap="round" strokeLinejoin="round" d="M7 3h7l5 5v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Zm7 0v5h5M9 14h6M9 17.5h4" />,
+  },
+  {
+    href: "/admin",
+    label: "Admin",
+    adminOnly: true,
+    icon: <path strokeLinecap="round" strokeLinejoin="round" d="M12 3 5 6v5c0 4.4 3 7.4 7 9 4-1.6 7-4.6 7-9V6l-7-3Zm-2 8.5 1.5 1.5 3-3" />,
   },
 ];
 
@@ -99,14 +111,18 @@ function NavLinks({
   pathname,
   onNavigate,
   collapsed = false,
+  isAdmin,
 }: {
   pathname: string;
   onNavigate?: () => void;
   collapsed?: boolean;
+  isAdmin: boolean;
 }) {
+  // Admin-only items appear only once the role is known to be admin.
+  const items = NAV.filter((item) => !item.adminOnly || isAdmin);
   return (
     <nav aria-label="Main" className="space-y-1">
-      {NAV.map((item) => {
+      {items.map((item) => {
         const active = isActive(pathname, item.href, Boolean(item.exact));
         return (
           <Link
@@ -176,9 +192,9 @@ function Logout({ collapsed = false, username }: { collapsed?: boolean; username
   );
 }
 
-/** Reads the signed-in profile; redirects to /login if the session is invalid. */
-function useUsername(): string | null {
-  const [username, setUsername] = useState<string | null>(null);
+/** Reads the signed-in profile (username + role); redirects to /login if the session is invalid. */
+function useMe(): { username: string | null; role: string | null } {
+  const [me, setMe] = useState<{ username: string | null; role: string | null }>({ username: null, role: null });
   useEffect(() => {
     let active = true;
     fetch("/api/auth/me", { cache: "no-store" })
@@ -190,16 +206,16 @@ function useUsername(): string | null {
         return response.ok ? response.json() : null;
       })
       .then((data) => {
-        if (active && data?.profile?.username) setUsername(data.profile.username);
+        if (active && data?.profile) setMe({ username: data.profile.username ?? null, role: data.profile.role ?? null });
       })
       .catch(() => {
-        // Leave the label blank; data access stays protected server-side.
+        // Leave blank; data access stays protected server-side.
       });
     return () => {
       active = false;
     };
   }, []);
-  return username;
+  return me;
 }
 
 /**
@@ -212,7 +228,8 @@ export function Sidebar() {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const collapsed = useSyncExternalStore(subscribeCollapsed, readCollapsed, () => true);
-  const username = useUsername();
+  const { username, role } = useMe();
+  const isAdmin = role === "admin";
 
   return (
     <>
@@ -234,7 +251,7 @@ export function Sidebar() {
           <div className="px-2 pb-5">
             <Brand collapsed={collapsed} />
           </div>
-          <NavLinks pathname={pathname} collapsed={collapsed} />
+          <NavLinks pathname={pathname} collapsed={collapsed} isAdmin={isAdmin} />
 
           <div className="mt-auto space-y-1 border-t border-zinc-200 pt-2 dark:border-zinc-800">
             <ThemeToggle collapsed={collapsed} labelClassName={COLLAPSED_LABEL} />
@@ -289,7 +306,7 @@ export function Sidebar() {
                 </svg>
               </button>
             </div>
-            <NavLinks pathname={pathname} onNavigate={() => setOpen(false)} />
+            <NavLinks pathname={pathname} onNavigate={() => setOpen(false)} isAdmin={isAdmin} />
             <div className="mt-4 space-y-1 border-t border-zinc-200 pt-3 dark:border-zinc-800">
               <ThemeToggle />
               <Logout username={username} />

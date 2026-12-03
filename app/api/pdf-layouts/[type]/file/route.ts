@@ -1,4 +1,4 @@
-import { requireProfile } from "@/lib/auth/session";
+import { requireAdmin } from "@/lib/auth/session";
 import { AppError } from "@/lib/errors";
 import { handle } from "@/lib/http";
 import { getLayoutFile } from "@/services/pdfLayouts/PdfLayoutService";
@@ -7,7 +7,7 @@ import { isDocumentType } from "@/types/documents";
 type Ctx = { params: Promise<{ type: string }> };
 
 export const GET = handle("api/pdf-layouts/[type]/file", async (request: Request, ctx: Ctx) => {
-  await requireProfile();
+  await requireAdmin();
   const { type } = await ctx.params;
   if (!isDocumentType(type)) throw new AppError("NOT_FOUND", "Unknown layout type.", 404);
 

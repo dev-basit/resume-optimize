@@ -142,6 +142,9 @@ model Profile {
   // constraint enforcing those values lives in the migration SQL (Prisma cannot
   // express it in the schema).
   themePreference String? @map("theme_preference")
+  // Access role: 'admin' or 'business_developer' (default). A CHECK constraint
+  // enforcing those values lives in the migration SQL.
+  role            String  @default("business_developer")
   createdAt       String  @map("created_at")
   updatedAt       String  @map("updated_at")
 

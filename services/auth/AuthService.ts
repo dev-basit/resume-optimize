@@ -57,3 +57,8 @@ export async function destroySession(token: string | undefined | null): Promise<
   if (!token) return;
   await prisma.session.deleteMany({ where: { id: tokenHash(token) } });
 }
+
+/** Invalidate every session for a profile (logs the user out of all devices). */
+export async function destroyAllSessions(profileId: string): Promise<void> {
+  await prisma.session.deleteMany({ where: { profileId } });
+}

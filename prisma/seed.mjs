@@ -47,9 +47,9 @@ try {
   if ((await prisma.profile.count()) === 0) {
     const now = new Date().toISOString();
     await prisma.profile.create({
-      data: { id: randomUUID(), username: "admin", passwordHash: hashPassword("admin"), profileInfoJson: "{}", createdAt: now, updatedAt: now },
+      data: { id: randomUUID(), username: "admin", passwordHash: hashPassword("admin"), profileInfoJson: "{}", role: "admin", createdAt: now, updatedAt: now },
     });
-    console.log("seeded default profile admin/admin");
+    console.log("seeded default profile admin/admin (role admin)");
   }
 
   console.log("seed complete");
