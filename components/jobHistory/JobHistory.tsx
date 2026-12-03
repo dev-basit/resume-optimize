@@ -198,10 +198,10 @@ export function JobHistory() {
         </div>
       ) : (
         <div className={cx("rounded-2xl border border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-900", loading && "opacity-60")}>
-          <div className="overflow-x-auto [scrollbar-width:thin]">
+          <div className="h-[75vh] overflow-auto [scrollbar-width:thin]">
             <table className="w-full min-w-[48rem] border-collapse text-left text-sm">
-              <thead>
-                <tr className="border-b border-zinc-200 text-xs uppercase tracking-wide text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
+              <thead className="sticky top-0 z-10 bg-white dark:bg-zinc-900">
+                <tr className="border-b border-zinc-200 text-xs uppercase tracking-wide text-zinc-500 shadow-[0_1px_0_0_#e4e4e7] dark:border-zinc-800 dark:text-zinc-400 dark:shadow-[0_1px_0_0_#27272a]">
                   <th scope="col" className="px-4 py-3 font-medium">Job</th>
                   <th scope="col" className="px-4 py-3 font-medium">Category</th>
                   <th scope="col" className="px-4 py-3 font-medium">Status</th>
