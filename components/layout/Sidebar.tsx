@@ -29,6 +29,18 @@ const NAV: NavItem[] = [
     icon: <path strokeLinecap="round" strokeLinejoin="round" d="M12 8v4l2.5 2.5M3.05 11a9 9 0 1 1 .5 4m-.5 4v-4m0 0h4" />,
   },
   {
+    href: "/profiles",
+    label: "Profiles",
+    adminOnly: true,
+    icon: <path strokeLinecap="round" strokeLinejoin="round" d="M15.5 8.5a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0ZM4.5 19.5a7.5 7.5 0 0 1 15 0" />,
+  },
+  {
+    href: "/pdf-layouts",
+    label: "PDF Layouts",
+    adminOnly: true,
+    icon: <path strokeLinecap="round" strokeLinejoin="round" d="M7 3h7l5 5v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Zm7 0v5h5M9 14h6M9 17.5h4" />,
+  },
+  {
     href: "/prompts",
     label: "Prompts",
     adminOnly: true,
@@ -37,22 +49,10 @@ const NAV: NavItem[] = [
     ),
   },
   {
-    href: "/profiles",
-    label: "Profiles",
-    adminOnly: true,
-    icon: <path strokeLinecap="round" strokeLinejoin="round" d="M15.5 8.5a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0ZM4.5 19.5a7.5 7.5 0 0 1 15 0" />,
-  },
-  {
     href: "/engineering-domains",
     label: "Engineering Domains",
     adminOnly: true,
     icon: <path strokeLinecap="round" strokeLinejoin="round" d="M4 5h6v6H4zM14 5h6v6h-6zM4 15h6v6H4zM14 15h6v6h-6z" />,
-  },
-  {
-    href: "/pdf-layouts",
-    label: "PDF Layouts",
-    adminOnly: true,
-    icon: <path strokeLinecap="round" strokeLinejoin="round" d="M7 3h7l5 5v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Zm7 0v5h5M9 14h6M9 17.5h4" />,
   },
   {
     href: "/admin",

@@ -3,6 +3,13 @@ import type { ProcessingRun } from "@/types/processing";
 
 const STACK_STEP_ID = "stack_classification";
 
+/** Scores at or above this are shown green; below it, red. */
+const SCORE_THRESHOLD = 75;
+
+function scoreColor(score: number): string {
+  return score >= SCORE_THRESHOLD ? "text-emerald-600 dark:text-emerald-400" : "text-red-600 dark:text-red-400";
+}
+
 function readString(value: unknown): string {
   return typeof value === "string" ? value : "";
 }
@@ -12,12 +19,22 @@ export function hasJobResults(run: ProcessingRun): boolean {
   return run.steps.some((s) => (s.stepId === "tools_extraction" || s.stepId === STACK_STEP_ID) && s.status === "completed");
 }
 
-/** Saved results for a job: extracted technologies and job classification facts. */
+/** Saved results for a job: extracted technologies and resume stack classification. */
 export function JobResultsPanel({ run }: { run: ProcessingRun }) {
-  const { tools, experienceYears } = run.results;
+  const { tools, resumeStacks, experienceYears } = run.results;
+  // Display only: highest score first; hide stacks scored 0 or named "unknown".
+  // The saved records and the complete Step 2 JSON are unchanged.
+  const visibleStacks = resumeStacks
+    .filter((s) => s.score > 0 && s.name.trim().toLowerCase() !== "unknown")
+    .sort((a, b) => b.score - a.score);
+  const hiddenStacks = resumeStacks.length - visibleStacks.length;
   const toolsStep = run.steps.find((s) => s.stepId === "tools_extraction");
   const stackStep = run.steps.find((s) => s.stepId === STACK_STEP_ID);
   const classification = (stackStep?.status === "completed" ? stackStep.output : null) as Record<string, unknown> | null;
+  const frameworks =
+    classification && typeof classification.frameworks === "object" && classification.frameworks !== null
+      ? (classification.frameworks as Record<string, unknown>)
+      : {};
 
   if (toolsStep?.status !== "completed" && stackStep?.status !== "completed") return null;
 
@@ -59,6 +76,50 @@ export function JobResultsPanel({ run }: { run: ProcessingRun }) {
               size="flex-[0_1_auto] max-w-[9.5rem]"
             />
           </dl>
+
+          <div>
+            <h4 className="mb-2 text-xs font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
+              Resume stacks ({visibleStacks.length})
+            </h4>
+            {visibleStacks.length ? (
+              <ul className="divide-y divide-zinc-100 rounded-xl border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">
+                {visibleStacks.map((s) => {
+                  const fw = Array.isArray(frameworks[s.name]) ? (frameworks[s.name] as unknown[]).filter((f) => typeof f === "string") : [];
+                  return (
+                    <li key={s.name} className="px-3 py-2 text-sm">
+                      {/* Score, stack name, and (when matched) resume label on one line (wraps if needed). */}
+                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                        <span
+                          className={`w-8 shrink-0 text-right font-semibold tabular-nums ${scoreColor(s.score)}`}
+                          title={s.score >= SCORE_THRESHOLD ? `Score ${s.score} (${SCORE_THRESHOLD} or above)` : `Score ${s.score} (below ${SCORE_THRESHOLD})`}
+                        >
+                          {s.score}
+                        </span>
+                        <span className="min-w-0 break-all font-medium text-zinc-900 dark:text-zinc-100">{s.name}</span>
+                        {s.resumeId ? (
+                          <span className="ml-auto shrink-0">
+                            <Chip tone="success">{s.resumeName ?? "Base resume"}</Chip>
+                          </span>
+                        ) : null}
+                      </div>
+                      {fw.length ? (
+                        <p className="mt-0.5 pl-[2.625rem] text-xs leading-5 text-zinc-500 dark:text-zinc-400">{(fw as string[]).join(", ")}</p>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <p className="text-sm text-zinc-500">
+                {resumeStacks.length ? "No resume stacks with a score above 0." : "No resume stacks returned."}
+              </p>
+            )}
+            {hiddenStacks > 0 ? (
+              <p className="mt-1.5 text-xs text-zinc-500 dark:text-zinc-400">
+                {hiddenStacks} hidden (score 0 or unknown). The complete response is under Step 2 → View result.
+              </p>
+            ) : null}
+          </div>
         </div>
       ) : null}
     </section>
