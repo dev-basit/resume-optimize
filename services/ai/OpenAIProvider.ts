@@ -35,19 +35,27 @@ const MODE_FALLBACK: Record<StructuredOutputMode, StructuredOutputMode | null> =
  */
 const downgradedModes = new Map<string, StructuredOutputMode>();
 
+/** Models that rejected `reasoning_effort` (e.g. non-reasoning models); we stop sending it for them. */
+const reasoningUnsupported = new Set<string>();
+
+/** True when a 400 is specifically about the `reasoning_effort` parameter. */
+function isReasoningParamError(error: unknown): boolean {
+  if (!(error instanceof BadRequestError)) return false;
+  const param = (error as { param?: string | null }).param;
+  return param === "reasoning_effort" || /reasoning_effort/i.test(error.message ?? "");
+}
+
 /**
  * OpenAI Chat Completions provider (api.openai.com, or an Azure/proxy endpoint
  * via OPENAI_BASE_URL).
  */
 export class OpenAIProvider implements AIProvider {
   readonly id = "openai";
-  readonly model: string;
   protected readonly client: OpenAI;
   protected readonly config: ProviderConfig;
 
   constructor(config: ProviderConfig) {
     this.config = config;
-    this.model = config.model;
     this.client = new OpenAI({
       apiKey: config.apiKey,
       baseURL: config.baseURL,
@@ -56,17 +64,19 @@ export class OpenAIProvider implements AIProvider {
     });
   }
 
-  private get modeKey() {
-    return `${this.model}|${this.config.baseURL ?? ""}`;
+  // Structured-output downgrades are remembered per model + endpoint.
+  private modeKey(model: string) {
+    return `${model}|${this.config.baseURL ?? ""}`;
   }
 
-  async generateText({ system, user, signal }: GenerateTextParams): Promise<string> {
+  async generateText({ system, user, model, signal }: GenerateTextParams): Promise<string> {
     const content = await this.complete(
       [
         { role: "system", content: system },
         { role: "user", content: user },
       ],
       undefined,
+      model,
       signal,
     );
     return content.trim();
@@ -79,9 +89,10 @@ export class OpenAIProvider implements AIProvider {
   async generateStructured<T extends z.ZodType>(
     params: GenerateJSONParams<T>,
   ): Promise<StructuredResult<z.infer<T>>> {
-    const { name, schema, signal } = params;
+    const { name, schema, signal, model } = params;
     const jsonSchema = params.jsonSchema ?? toProviderSchema(schema);
-    let mode = downgradedModes.get(this.modeKey) ?? this.config.structuredOutput;
+    const modeKey = this.modeKey(model);
+    let mode = downgradedModes.get(modeKey) ?? this.config.structuredOutput;
 
     for (;;) {
       try {
@@ -95,16 +106,16 @@ export class OpenAIProvider implements AIProvider {
             `[ai:openai] "${mode}" structured output rejected for ${name}; falling back to "${next}".`,
           );
           mode = next;
-          downgradedModes.set(this.modeKey, mode);
+          downgradedModes.set(modeKey, mode);
           continue;
         }
-        throw this.normalizeError(error);
+        throw this.normalizeError(error, model);
       }
     }
   }
 
   private async generateJSONWithMode<T extends z.ZodType>(
-    { name, system, user, schema, signal }: GenerateJSONParams<T>,
+    { name, system, user, schema, signal, model, cacheKey }: GenerateJSONParams<T>,
     jsonSchema: Record<string, unknown>,
     mode: StructuredOutputMode,
   ): Promise<StructuredResult<z.infer<T>>> {
@@ -132,7 +143,7 @@ export class OpenAIProvider implements AIProvider {
     let lastRaw = "";
     let lastIssues = "";
     for (let attempt = 0; attempt < 2; attempt++) {
-      const raw = await this.complete(messages, responseFormat, signal);
+      const raw = await this.complete(messages, responseFormat, model, signal, cacheKey);
       lastRaw = raw;
       let issues: string;
       try {
@@ -164,16 +175,27 @@ export class OpenAIProvider implements AIProvider {
   private async complete(
     messages: ChatMessage[],
     responseFormat: ChatCompletionCreateParamsNonStreaming["response_format"],
+    model: string,
     signal?: AbortSignal,
+    cacheKey?: string,
   ): Promise<string> {
+    const effort = this.config.reasoningEffort;
+    const sendReasoning = Boolean(effort) && !reasoningUnsupported.has(model);
     const body: ChatCompletionCreateParamsNonStreaming = {
-      model: this.model,
+      model,
       messages,
       ...(responseFormat ? { response_format: responseFormat } : {}),
       ...(this.config.temperature !== undefined ? { temperature: this.config.temperature } : {}),
+      // Rank 3 (prompt caching): a stable key routes repeated calls that share
+      // the same static prefix to the same cache, discounting input tokens.
+      ...(cacheKey ? { prompt_cache_key: cacheKey } : {}),
+      // Reasoning models (gpt-5 / o-series): a lower effort trades a little depth
+      // for a much faster response. Non-reasoning models reject it, so it is
+      // dropped per-model the first time it is refused (see createCompletion).
+      ...(sendReasoning ? { reasoning_effort: effort } : {}),
     };
 
-    const completion = await this.client.chat.completions.create(body, { signal });
+    const completion = await this.createCompletion(body, model, signal);
     const choice = completion.choices?.[0];
     if (!choice) {
       throw new AIError("INVALID_RESPONSE", "The AI provider returned an empty response.");
@@ -194,8 +216,30 @@ export class OpenAIProvider implements AIProvider {
     return content;
   }
 
+  /**
+   * Create a chat completion, dropping `reasoning_effort` and retrying once if
+   * the model does not support that parameter (remembered for later calls).
+   */
+  private async createCompletion(
+    body: ChatCompletionCreateParamsNonStreaming,
+    model: string,
+    signal?: AbortSignal,
+  ) {
+    try {
+      return await this.client.chat.completions.create(body, { signal });
+    } catch (error) {
+      if (body.reasoning_effort && isReasoningParamError(error)) {
+        reasoningUnsupported.add(model);
+        const retry = { ...body };
+        delete retry.reasoning_effort;
+        return await this.client.chat.completions.create(retry, { signal });
+      }
+      throw error;
+    }
+  }
+
   /** Map SDK/network errors to user-safe AIErrors. Never echoes request content or keys. */
-  protected normalizeError(error: unknown): AIError {
+  protected normalizeError(error: unknown, model = ""): AIError {
     if (error instanceof AIError) return error;
     const label = "OpenAI";
 
@@ -234,14 +278,14 @@ export class OpenAIProvider implements AIProvider {
       }
       return new AIError(
         "RATE_LIMIT",
-        `${label} rate limit reached for model "${this.model}" (too many requests or tokens per minute). Wait a moment and try again.`,
+        `${label} rate limit reached for model "${model}" (too many requests or tokens per minute). Wait a moment and try again.`,
         { cause: error },
       );
     }
     if (error instanceof NotFoundError) {
       return new AIError(
         "CONFIG",
-        `${label} could not find model "${this.model}". Check the configured model name and base URL.`,
+        `${label} could not find model "${model}". Check the model name configured in Settings and the base URL.`,
         { cause: error },
       );
     }

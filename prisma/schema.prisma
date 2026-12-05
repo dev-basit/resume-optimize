@@ -219,3 +219,15 @@ model JobGeneratedDocument {
   @@unique([processingId, type])
   @@map("job_generated_documents")
 }
+
+// Per-step LLM model, editable by admins in Settings and read fresh on every
+// run. One row per processing step (keyed by its step id). Replaces the single
+// OPENAI_MODEL env var so each step can use an independently chosen model.
+model StepModelConfig {
+  stepId    String @id @map("step_id")
+  model     String
+  createdAt String @map("created_at")
+  updatedAt String @map("updated_at")
+
+  @@map("step_model_configs")
+}

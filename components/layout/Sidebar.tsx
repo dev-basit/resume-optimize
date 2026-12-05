@@ -65,6 +65,17 @@ const NAV: NavItem[] = [
     adminOnly: true,
     icon: <path strokeLinecap="round" strokeLinejoin="round" d="M12 3 5 6v5c0 4.4 3 7.4 7 9 4-1.6 7-4.6 7-9V6l-7-3Zm-2 8.5 1.5 1.5 3-3" />,
   },
+  {
+    href: "/settings",
+    label: "Settings",
+    adminOnly: true,
+    icon: (
+      <>
+        <path strokeLinecap="round" strokeLinejoin="round" d="M10.3 3.2a1 1 0 0 1 1-.84h1.4a1 1 0 0 1 1 .84l.22 1.4a7 7 0 0 1 1.5.86l1.32-.52a1 1 0 0 1 1.23.44l.7 1.2a1 1 0 0 1-.23 1.28l-1.1.88a7 7 0 0 1 0 1.74l1.1.88a1 1 0 0 1 .23 1.28l-.7 1.2a1 1 0 0 1-1.23.44l-1.32-.52a7 7 0 0 1-1.5.86l-.22 1.4a1 1 0 0 1-1 .84h-1.4a1 1 0 0 1-1-.84l-.22-1.4a7 7 0 0 1-1.5-.86l-1.32.52a1 1 0 0 1-1.23-.44l-.7-1.2a1 1 0 0 1 .23-1.28l1.1-.88a7 7 0 0 1 0-1.74l-1.1-.88a1 1 0 0 1-.23-1.28l.7-1.2a1 1 0 0 1 1.23-.44l1.32.52a7 7 0 0 1 1.5-.86l.22-1.4Z" />
+        <circle cx="12" cy="12" r="2.6" />
+      </>
+    ),
+  },
 ];
 
 const COLLAPSED_KEY = "sidebar:collapsed";

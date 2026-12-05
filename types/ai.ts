@@ -18,6 +18,8 @@ export interface ChatMessage {
 export interface GenerateJSONParams<T extends z.ZodType> {
   /** Short identifier for the schema; used for structured outputs and logs. */
   name: string;
+  /** The model to use for this call (resolved per step from the saved settings). */
+  model: string;
   system: string;
   user: string;
   schema: T;
@@ -26,6 +28,11 @@ export interface GenerateJSONParams<T extends z.ZodType> {
    * pass the user's own schema to send it verbatim.
    */
   jsonSchema?: Record<string, unknown>;
+  /**
+   * Stable key that lets the provider route repeated calls with the same static
+   * prefix to the same prompt cache (reduces input cost). Typically the step id.
+   */
+  cacheKey?: string;
   signal?: AbortSignal;
 }
 
@@ -37,6 +44,8 @@ export interface StructuredResult<T> {
 }
 
 export interface GenerateTextParams {
+  /** The model to use for this call. */
+  model: string;
   system: string;
   user: string;
   signal?: AbortSignal;
@@ -48,7 +57,6 @@ export interface GenerateTextParams {
  */
 export interface AIProvider {
   readonly id: string;
-  readonly model: string;
   generateJSON<T extends z.ZodType>(params: GenerateJSONParams<T>): Promise<z.infer<T>>;
   /** Like generateJSON, but also returns the raw model text. */
   generateStructured<T extends z.ZodType>(params: GenerateJSONParams<T>): Promise<StructuredResult<z.infer<T>>>;

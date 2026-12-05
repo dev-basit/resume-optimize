@@ -2,6 +2,7 @@ import "server-only";
 import { AppError } from "@/lib/errors";
 import { OutputSchemaError, compileOutputSchema } from "@/lib/outputSchema";
 import { getActivePromptForStep, snapshotPrompt } from "@/services/prompts/PromptService";
+import { getStepModel } from "@/services/settings/ModelConfigService";
 import { z } from "zod";
 import { renderPrompt } from "@/lib/promptTemplate";
 import { extractJSON } from "@/services/ai/json";
@@ -19,6 +20,8 @@ export async function runPromptStep(
   contract?: z.ZodType,
 ): Promise<StepExecutionResult> {
   const prompt = await getActivePromptForStep(stepId);
+  // Resolved fresh on every run so admin changes take effect immediately.
+  const model = await getStepModel(stepId);
   const snapshot = snapshotPrompt(prompt);
 
   let compiled;
@@ -43,10 +46,13 @@ export async function runPromptStep(
   try {
     const result = await ctx.ai.generateStructured({
       name: stepId,
+      model,
       system,
       user,
       schema: validator,
       jsonSchema,
+      // Rank 3: group this step's calls into one prompt-cache bucket.
+      cacheKey: stepId,
       signal: ctx.signal,
     });
     // Store the complete JSON exactly as returned (validation never strips fields).

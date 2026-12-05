@@ -14,15 +14,24 @@ export const SUPPORTED_PROVIDERS: readonly ProviderId[] = ["openai"];
 
 export type StructuredOutputMode = "json_schema" | "json_object" | "prompt";
 
+/** Reasoning depth for reasoning-capable models (gpt-5 / o-series). */
+export type ReasoningEffort = "minimal" | "low" | "medium" | "high";
+
 export interface ProviderConfig {
   provider: ProviderId;
   apiKey: string;
-  model: string;
   baseURL?: string;
   structuredOutput: StructuredOutputMode;
   timeoutMs: number;
   maxRetries: number;
   temperature?: number;
+  /**
+   * Reasoning effort sent to reasoning-capable models. Defaults to "low": much
+   * faster than the model's medium default while keeping quality. Undefined
+   * means "let the model use its own default". Non-reasoning models ignore it
+   * (the provider drops it automatically if a model rejects it).
+   */
+  reasoningEffort?: ReasoningEffort;
 }
 
 export class ConfigError extends Error {
@@ -64,6 +73,15 @@ function readStructuredMode(name: string, fallback: StructuredOutputMode): Struc
   throw new ConfigError(`${name} must be one of: json_schema, json_object, prompt.`);
 }
 
+function readReasoningEffort(name: string, fallback: ReasoningEffort | undefined): ReasoningEffort | undefined {
+  const raw = read(name)?.toLowerCase();
+  if (!raw) return fallback;
+  // "default"/"none" opts out, letting the model pick its own effort.
+  if (raw === "default" || raw === "none") return undefined;
+  if (raw === "minimal" || raw === "low" || raw === "medium" || raw === "high") return raw;
+  throw new ConfigError(`${name} must be one of: minimal, low, medium, high (or "default").`);
+}
+
 function validateUrl(name: string, value: string): string {
   try {
     const url = new URL(value);
@@ -86,18 +104,19 @@ export function getProviderConfig(): ProviderConfig {
   const temperature = readTemperature("AI_TEMPERATURE");
 
   const apiKey = read("OPENAI_API_KEY");
-  const model = read("OPENAI_MODEL");
   if (!apiKey) throw new ConfigError("OPENAI_API_KEY is not set.");
-  if (!model) throw new ConfigError("OPENAI_MODEL is not set.");
+  // The model is no longer read from the environment: each processing step has
+  // its own model, configured by admins in Settings and read per run from the
+  // database (see services/settings/ModelConfigService.ts).
   const baseURL = read("OPENAI_BASE_URL");
   return {
     provider: "openai",
     apiKey,
-    model,
     baseURL: baseURL ? validateUrl("OPENAI_BASE_URL", baseURL) : undefined,
     structuredOutput: readStructuredMode("OPENAI_STRUCTURED_OUTPUT", "json_schema"),
     timeoutMs,
     maxRetries,
     temperature,
+    reasoningEffort: readReasoningEffort("AI_REASONING_EFFORT", "low"),
   };
 }

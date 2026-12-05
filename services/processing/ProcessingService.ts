@@ -4,6 +4,7 @@ import { ConfigError, getProviderConfig } from "@/lib/env";
 import { AppError, notFound } from "@/lib/errors";
 import { MAX_JD_CHARS, MIN_JD_CHARS, normalizeText } from "@/lib/validation";
 import { getStepReadiness } from "@/services/prompts/PromptService";
+import { modelConfigProblems } from "@/services/settings/ModelConfigService";
 import type { ProcessingRun, ProcessingRunSummary, RunViewer } from "@/types/processing";
 import { isPipelineRunning } from "./ProcessingPipeline";
 import * as repo from "./ProcessingRepository";
@@ -27,6 +28,8 @@ export async function checkPreconditions(): Promise<string[]> {
     if (!(error instanceof ConfigError)) throw error;
     problems.push(`AI provider is not configured: ${error.message}`);
   }
+  // Each step needs a model configured in Settings (replaces the old env model).
+  problems.push(...(await modelConfigProblems()));
   return problems;
 }
 
