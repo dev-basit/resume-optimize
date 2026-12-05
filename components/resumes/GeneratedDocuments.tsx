@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Alert, Chip, Spinner, buttonStyles, cx } from "@/components/resume/ui";
+import { playBeep, readBeepMuted, setBeepMuted, subscribeBeepMuted } from "@/lib/client/beep";
 import { errorMessage, request } from "@/lib/client/request";
 import type { DocumentType, GeneratedDocumentStatus } from "@/types/documents";
 import type { ProcessingRun } from "@/types/processing";
@@ -60,11 +61,33 @@ export function useGeneratedDocuments(run: ProcessingRun): GeneratedDocs {
   const coverReady = stepCompleted(run, STEP_FOR.cover_letter);
   const [docs, setDocs] = useState<Record<DocumentType, DocState>>(initial);
   const triggered = useRef<Record<string, boolean>>({});
+  // Ready sound: only chime for a run the user actively processed in this session
+  // (reopening a finished run stays silent), once per run. A new run — even for
+  // the same job title/description — gets a new id, so it chimes again.
+  const wasProcessing = useRef(false);
+  const resumeBeeped = useRef(false);
 
   useEffect(() => {
     setDocs(initial());
     triggered.current = {};
+    wasProcessing.current = false;
+    resumeBeeped.current = false;
   }, [runId]);
+
+  useEffect(() => {
+    if (run.status === "running" || run.status === "pending") wasProcessing.current = true;
+  }, [run.status]);
+
+  // Play the 1-second ready sound once, the moment the resume PDF first becomes
+  // downloadable. Driven by real document events (the generate response / the
+  // documents fetch below), never by the derived render state — so it can't fire
+  // on "Start Processing".
+  const chimeResumeReady = useCallback(() => {
+    if (wasProcessing.current && !resumeBeeped.current) {
+      resumeBeeped.current = true;
+      playBeep(1000);
+    }
+  }, []);
 
   const generate = useCallback(
     async (type: DocumentType) => {
@@ -84,6 +107,7 @@ export function useGeneratedDocuments(run: ProcessingRun): GeneratedDocs {
             nonce: prev[type].nonce + 1,
           },
         }));
+        if (type === "resume" && document.hasPdf) chimeResumeReady();
       } catch (err) {
         setDocs((prev) => ({
           ...prev,
@@ -91,7 +115,7 @@ export function useGeneratedDocuments(run: ProcessingRun): GeneratedDocs {
         }));
       }
     },
-    [runId],
+    [runId, chimeResumeReady],
   );
 
   const ready: Record<DocumentType, boolean> = { resume: resumeReady, cover_letter: coverReady };
@@ -118,6 +142,9 @@ export function useGeneratedDocuments(run: ProcessingRun): GeneratedDocs {
             void generate(d.type);
           }
         }
+        // Resume PDF already rendered on the server: chime now (otherwise the
+        // generate() call above chimes once it finishes rendering).
+        if (documents.some((d) => d.type === "resume" && d.hasPdf)) chimeResumeReady();
       } catch {
         // Leave buttons disabled; the panel still shows status.
       }
@@ -126,7 +153,7 @@ export function useGeneratedDocuments(run: ProcessingRun): GeneratedDocs {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [runId, resumeReady, coverReady, generate]);
+  }, [runId, resumeReady, coverReady, generate, chimeResumeReady]);
 
   return { runId, docs, regenerate: generate };
 }
@@ -135,10 +162,39 @@ function fileUrl(runId: string, doc: DocState, download: boolean): string {
   return `/api/processing/${runId}/documents/${doc.type}/file?v=${doc.nonce}${download ? "&download=1" : ""}`;
 }
 
+/** Toggle that mutes/unmutes the "resume ready" sound (choice is remembered). */
+function SoundToggle() {
+  const muted = useSyncExternalStore(subscribeBeepMuted, readBeepMuted, () => false);
+  return (
+    <button
+      type="button"
+      onClick={() => setBeepMuted(!muted)}
+      className={buttonStyles.secondary}
+      aria-pressed={muted}
+      aria-label={muted ? "Unmute ready sound" : "Mute ready sound"}
+      title={muted ? "Ready sound off — click to turn on" : "Ready sound on — click to mute"}
+    >
+      {muted ? (
+        <svg className="size-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden>
+          <path d="M10 3.75a.75.75 0 0 0-1.26-.55L5.7 6H3.75A1.75 1.75 0 0 0 2 7.75v4.5c0 .97.78 1.75 1.75 1.75H5.7l3.04 2.8A.75.75 0 0 0 10 16.25V3.75Z" />
+          <path d="M13.28 7.22a.75.75 0 1 0-1.06 1.06L13.94 10l-1.72 1.72a.75.75 0 1 0 1.06 1.06L15 12.06l1.72 1.72a.75.75 0 1 0 1.06-1.06L16.06 10l1.72-1.72a.75.75 0 1 0-1.06-1.06L15 8.94l-1.72-1.72Z" />
+        </svg>
+      ) : (
+        <svg className="size-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden>
+          <path d="M10 3.75a.75.75 0 0 0-1.26-.55L5.7 6H3.75A1.75 1.75 0 0 0 2 7.75v4.5c0 .97.78 1.75 1.75 1.75H5.7l3.04 2.8A.75.75 0 0 0 10 16.25V3.75Z" />
+          <path d="M13.5 7a.75.75 0 0 0-1 1.12 2.5 2.5 0 0 1 0 3.76.75.75 0 1 0 1 1.12 4 4 0 0 0 0-6Z" />
+          <path d="M15.5 5a.75.75 0 0 0-1 1.12 5.5 5.5 0 0 1 0 7.76.75.75 0 1 0 1 1.12 7 7 0 0 0 0-10Z" />
+        </svg>
+      )}
+    </button>
+  );
+}
+
 /** Compact download buttons for the second-column header. Always shown, disabled until ready. */
 export function DocumentHeaderButtons({ state }: { state: GeneratedDocs }) {
   return (
     <>
+      <SoundToggle />
       {TYPES.map((type) => {
         const doc = state.docs[type];
         const label = SHORT[type];
