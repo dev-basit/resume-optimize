@@ -233,16 +233,14 @@ export function StatsDashboard() {
         <div className={cx("space-y-5", loading && "opacity-60")}>
           {/* Summary cards */}
           <div className={cx("grid gap-4 sm:grid-cols-2", isAdmin ? "xl:grid-cols-4" : "lg:grid-cols-3")}>
-            <StatCard label="Generated (Job Applied)" value={generated.toLocaleString()} accent sub="Resumes generated in range" />
+            <StatCard label="Generated (Job Applied)" value={generated.toLocaleString()} accent />
             <StatCard
               label="Active Engineering Domains"
               value={totals?.activeDomains ?? 0}
-              sub={`of ${totals?.totalDomains ?? 0} configured`}
             />
             <StatCard
               label="Top Engineering Domain"
               value={totals?.topDomain ? totals.topDomain.label : "—"}
-              sub={totals?.topDomain ? `${totals.topDomain.count.toLocaleString()} generated` : "No activity yet"}
             />
             {isAdmin ? (
               <StatCard
