@@ -1,5 +1,6 @@
 import "server-only";
-import { Prisma, prisma } from "@/lib/database/prisma";
+import { nowIso, Prisma, prisma } from "@/lib/database/prisma";
+import { notFound } from "@/lib/errors";
 import { toRole } from "@/services/profiles/ProfileService";
 import type { ProcessingStatus, RunViewer } from "@/types/processing";
 import type { Role } from "@/types/profile";
@@ -40,6 +41,8 @@ export interface JobHistoryRecord {
   roleSpecialization: string;
   status: ProcessingStatus;
   experienceYears: number;
+  /** Whether follow-up tracking is enabled for this job. */
+  followUp: boolean;
   createdAt: string;
   updatedAt: string;
   /** The user who created the run; null only for legacy runs with no owner. */
@@ -90,7 +93,9 @@ function humanizeDomain(value: string): string {
 
 /** Where-clause shared by the count and the page query, so totals match the rows. */
 function buildWhere(viewer: RunViewer, query: JobHistoryQuery): Prisma.ProcessingRunWhereInput {
-  const where: Prisma.ProcessingRunWhereInput = {};
+  // Soft-deleted jobs are never shown in the listing (they live only in the
+  // admin deleted-jobs stats).
+  const where: Prisma.ProcessingRunWhereInput = { isDeleted: false };
 
   // Role-based isolation. Business developers are always restricted to their own
   // runs; their supplied profileId is ignored so it cannot widen scope. Admins
@@ -165,6 +170,7 @@ export async function listJobHistory(viewer: RunViewer, query: JobHistoryQuery):
       jobUrl: true,
       status: true,
       experienceYears: true,
+      followUp: true,
       createdAt: true,
       updatedAt: true,
       profile: { select: { id: true, username: true, role: true } },
@@ -188,6 +194,7 @@ export async function listJobHistory(viewer: RunViewer, query: JobHistoryQuery):
       roleSpecialization: classification.roleSpecialization,
       status: row.status as ProcessingStatus,
       experienceYears: row.experienceYears,
+      followUp: row.followUp,
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
       createdBy: row.profile
@@ -222,6 +229,7 @@ export async function listJobHistoryDomains(viewer: RunViewer): Promise<JobHisto
       AND s.status = 'completed'
       AND s.output IS NOT NULL
       AND left(s.output, 1) = '{'
+      AND r.is_deleted = false
       ${scope}
     ORDER BY domain ASC
   `;
@@ -229,4 +237,20 @@ export async function listJobHistoryDomains(viewer: RunViewer): Promise<JobHisto
     .map((r) => r.domain)
     .filter((d): d is string => typeof d === "string" && d.trim().length > 0)
     .map((value) => ({ value, label: humanizeDomain(value) }));
+}
+
+/**
+ * Soft-delete a job: flag it as deleted instead of removing the row, so the job
+ * and its related records (follow-ups, steps, documents) are preserved. Scoped
+ * like the listing — a business developer may only delete their own jobs, an
+ * admin any; another owner's job is reported as "not found". Idempotent: a job
+ * already deleted is left unchanged.
+ */
+export async function softDeleteJobHistory(viewer: RunViewer, id: string): Promise<void> {
+  const run = await prisma.processingRun.findUnique({ where: { id }, select: { profileId: true, isDeleted: true } });
+  if (!run) throw notFound("Job");
+  if (viewer.role !== "admin" && run.profileId !== viewer.id) throw notFound("Job");
+  if (run.isDeleted) return;
+  const now = nowIso();
+  await prisma.processingRun.update({ where: { id }, data: { isDeleted: true, deletedAt: now, updatedAt: now } });
 }

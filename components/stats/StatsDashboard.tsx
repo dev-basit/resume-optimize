@@ -17,6 +17,11 @@ interface DomainStat {
   share: number;
 }
 
+interface DeletedStats {
+  total: number;
+  domains: DomainStat[];
+}
+
 interface StatsResult {
   range: { from: string | null; to: string | null };
   totals: {
@@ -27,6 +32,7 @@ interface StatsResult {
     activeBusinessDevelopers: number | null;
   };
   domains: DomainStat[];
+  deleted: DeletedStats | null;
 }
 
 interface AdminUser {
@@ -300,9 +306,61 @@ export function StatsDashboard() {
               </Card>
             </>
           )}
+
+          {isAdmin && data?.deleted ? <DeletedJobsCard deleted={data.deleted} /> : null}
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * Admin-only container for soft-deleted job statistics, kept visually and
+ * numerically separate from the active metrics above.
+ */
+function DeletedJobsCard({ deleted }: { deleted: DeletedStats }) {
+  return (
+    <Card
+      title="Soft-deleted jobs"
+      description="Jobs deleted from Job History within the selected date range. Counted separately and excluded from all statistics above."
+    >
+      <div className="mb-4 flex items-baseline gap-2">
+        <span className="text-3xl font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">{deleted.total.toLocaleString()}</span>
+        <span className="text-sm text-zinc-500 dark:text-zinc-400">{deleted.total === 1 ? "deleted job" : "deleted jobs"}</span>
+      </div>
+
+      {deleted.total === 0 ? (
+        <p className="text-sm text-zinc-500 dark:text-zinc-400">No soft-deleted jobs in this period.</p>
+      ) : (
+        <div className="overflow-x-auto [scrollbar-width:thin]">
+          <table className="w-full min-w-[28rem] border-collapse text-left text-sm">
+            <thead>
+              <tr className="border-b border-zinc-200 text-xs uppercase tracking-wide text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
+                <th scope="col" className="px-3 py-2.5 font-medium">Engineering Domain</th>
+                <th scope="col" className="px-3 py-2.5 font-medium">Deleted Jobs</th>
+                <th scope="col" className="px-3 py-2.5 font-medium">Share</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
+              {deleted.domains.map((d) => (
+                <tr key={d.name} className="transition hover:bg-zinc-50 dark:hover:bg-zinc-800/40">
+                  <td className="px-3 py-2.5 font-medium text-zinc-800 dark:text-zinc-200">{d.label}</td>
+                  <td className="px-3 py-2.5 tabular-nums text-zinc-700 dark:text-zinc-300">{d.count.toLocaleString()}</td>
+                  <td className="px-3 py-2.5">
+                    <div className="flex items-center gap-2">
+                      <div className="h-1.5 w-24 overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800">
+                        <div className="h-full rounded-full bg-rose-500" style={{ width: `${d.share}%` }} />
+                      </div>
+                      <span className="tabular-nums text-xs text-zinc-500 dark:text-zinc-400">{d.share}%</span>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Card>
   );
 }
 

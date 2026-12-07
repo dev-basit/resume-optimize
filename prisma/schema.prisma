@@ -67,6 +67,17 @@ model ProcessingRun {
   experienceYears  Int     @default(0) @map("experience_years")
   jobUrl           String  @default("") @map("job_url")
   profileId        String? @map("profile_id")
+  // Whether follow-up tracking is enabled for this job. New column; a native
+  // boolean (not the legacy 0/1 Int) since it has no SQLite-era data. Defaults
+  // to true so every existing run keeps follow-ups enabled (backward compatible).
+  followUp         Boolean @default(true) @map("follow_up")
+  // Soft-delete flag. When true the job is hidden from the Job History listing
+  // and excluded from active statistics (counted only in the admin deleted-jobs
+  // stats). The row and its related records are preserved. Defaults to false.
+  isDeleted        Boolean @default(false) @map("is_deleted")
+  // When the job was soft-deleted (ISO-8601). Null while active. Used by the
+  // admin deleted-jobs stats to filter by deletion date within the date range.
+  deletedAt        String? @map("deleted_at")
 
   selectedResume Resume?                @relation(fields: [selectedResumeId], references: [id], onDelete: SetNull)
   profile        Profile?               @relation(fields: [profileId], references: [id], onDelete: SetNull)
@@ -74,6 +85,8 @@ model ProcessingRun {
   extractedTools JobExtractedTool[]
   resumeStacks   JobResumeStack[]
   generatedDocs  JobGeneratedDocument[]
+  followUps      JobFollowUp[]
+  followUpTracks JobFollowUpTrack[]
 
   @@index([createdAt(sort: Desc)], map: "processing_runs_created")
   @@index([jdHash, status], map: "processing_runs_jd_status")
@@ -220,6 +233,18 @@ model JobGeneratedDocument {
   @@map("job_generated_documents")
 }
 
+// Admin-configurable follow-up intervals (in days) for the Follow Dates settings
+// tab. One row per follow-up number (1..4); `days` is the interval used to
+// schedule that follow-up from an attempt date. Seeded with 1, 4, 10, 16.
+model FollowUpSetting {
+  followUpNumber Int    @id @map("follow_up_number")
+  days           Int
+  createdAt      String @map("created_at")
+  updatedAt      String @map("updated_at")
+
+  @@map("follow_up_settings")
+}
+
 // Per-step LLM model, editable by admins in Settings and read fresh on every
 // run. One row per processing step (keyed by its step id). Replaces the single
 // OPENAI_MODEL env var so each step can use an independently chosen model.
@@ -230,4 +255,49 @@ model StepModelConfig {
   updatedAt String @map("updated_at")
 
   @@map("step_model_configs")
+}
+
+// A follow-up contact (LinkedIn profile or recruiter/hiring-manager email)
+// belonging to one job (a processing run). `type` and `connectionStatus` are
+// enum-like text with CHECK constraints created in the migration SQL. Booleans
+// here are native (no legacy data). Deleting the job cascades its contacts.
+model JobFollowUp {
+  id               String  @id
+  jobHistoryId     String  @map("job_history_id")
+  type             String // LINKEDIN_MESSAGE | EMAIL
+  profileUrl       String? @map("profile_url")
+  email            String?
+  connectionStatus String? @map("connection_status") // PENDING | ACCEPTED (LinkedIn only)
+  // Whether this contact is a recruiter or an employee at the company. Enum-like
+  // text with a CHECK constraint in the migration. Defaults to RECRUITER.
+  personJob        String  @default("RECRUITER") @map("person_job") // RECRUITER | EMPLOYEE
+  createdAt        String  @map("created_at")
+  updatedAt        String  @map("updated_at")
+
+  run    ProcessingRun      @relation(fields: [jobHistoryId], references: [id], onDelete: Cascade)
+  tracks JobFollowUpTrack[]
+
+  @@index([jobHistoryId], map: "job_follow_ups_job_history")
+  @@map("job_follow_ups")
+}
+
+// A single follow-up attempt (1..4) against one contact, with the date it was
+// sent. The unique (jobFollowUpId, followUpNumber) pair means a contact has at
+// most one record per attempt number; a CHECK (1..4) lives in the migration SQL.
+// jobHistoryId is denormalized for direct linkage to the job, as required.
+model JobFollowUpTrack {
+  id             String @id
+  jobHistoryId   String @map("job_history_id")
+  jobFollowUpId  String @map("job_follow_up_id")
+  followUpNumber Int    @map("follow_up_number") // 1 | 2 | 3 | 4
+  followUpDate   String @map("follow_up_date")
+  createdAt      String @map("created_at")
+  updatedAt      String @map("updated_at")
+
+  run      ProcessingRun @relation(fields: [jobHistoryId], references: [id], onDelete: Cascade)
+  followUp JobFollowUp   @relation(fields: [jobFollowUpId], references: [id], onDelete: Cascade)
+
+  @@unique([jobFollowUpId, followUpNumber], map: "job_follow_up_tracks_contact_number")
+  @@index([jobHistoryId], map: "job_follow_up_tracks_job_history")
+  @@map("job_follow_up_tracks")
 }

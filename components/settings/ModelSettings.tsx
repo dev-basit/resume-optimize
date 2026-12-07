@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { PageHeader } from "@/components/layout/Sidebar";
 import { Alert, Card, FieldError, Spinner, buttonStyles, cx, inputStyles, labelStyles } from "@/components/resume/ui";
 import { ClientApiError } from "@/lib/client/api";
 import { errorMessage, request } from "@/lib/client/request";
@@ -71,11 +70,6 @@ export function ModelSettings() {
 
   return (
     <div>
-      <PageHeader
-        title="Settings"
-        description="Choose the LLM model used for each generation step. Changes take effect on the next run — no restart or redeploy needed."
-      />
-
       {loadError ? (
         <div className="mb-4">
           <Alert>{loadError}</Alert>

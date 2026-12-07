@@ -33,6 +33,17 @@ export interface DomainStat {
   share: number;
 }
 
+/**
+ * Soft-deleted job analytics, shown in a separate admin-only container and kept
+ * entirely apart from the active totals/charts above. Null for business
+ * developers. `total` is the number of soft-deleted jobs in scope; `domains` is
+ * their breakdown by engineering domain (unclassified jobs fall into "Other").
+ */
+export interface DeletedStats {
+  total: number;
+  domains: DomainStat[];
+}
+
 export interface StatsResult {
   range: { from: string | null; to: string | null };
   totals: {
@@ -44,6 +55,8 @@ export interface StatsResult {
     activeBusinessDevelopers: number | null;
   };
   domains: DomainStat[];
+  /** Soft-deleted job stats (admins only; null for business developers). */
+  deleted: DeletedStats | null;
 }
 
 function humanizeDomain(value: string): string {
@@ -55,19 +68,53 @@ function humanizeDomain(value: string): string {
 }
 
 /**
- * WHERE fragments shared by every aggregation, so all metrics use identical
- * scope. Ownership and the admin owner-filter are applied here from the
- * session-derived viewer — never from a client-trusted id.
+ * Ownership WHERE fragment, applied from the session-derived viewer — never from
+ * a client-trusted id. Business developers are locked to their own runs; admins
+ * see all, or one owner when a filter is supplied. Returns null when no owner
+ * restriction applies (admin, no filter).
  */
-function scopeSql(viewer: RunViewer, query: StatsQuery): Prisma.Sql {
-  const frags: Prisma.Sql[] = [];
+function ownerFrag(viewer: RunViewer, query: StatsQuery): Prisma.Sql | null {
   if (viewer.role === "admin") {
-    if (query.profileId) frags.push(Prisma.sql`AND r.profile_id = ${query.profileId}`);
-  } else {
-    frags.push(Prisma.sql`AND r.profile_id = ${viewer.id}`);
+    return query.profileId ? Prisma.sql`AND r.profile_id = ${query.profileId}` : null;
   }
+  return Prisma.sql`AND r.profile_id = ${viewer.id}`;
+}
+
+/** Processed-date (created_at) range fragments, as inclusive UTC day boundaries. */
+function dateFrags(query: StatsQuery): Prisma.Sql[] {
+  const frags: Prisma.Sql[] = [];
   if (query.from && DATE_RE.test(query.from)) frags.push(Prisma.sql`AND r.created_at >= ${`${query.from}T00:00:00.000Z`}`);
   if (query.to && DATE_RE.test(query.to)) frags.push(Prisma.sql`AND r.created_at <= ${`${query.to}T23:59:59.999Z`}`);
+  return frags;
+}
+
+/**
+ * WHERE fragments shared by the active-metric aggregations: owner scope plus the
+ * processed-date range, so all active metrics use identical scope.
+ */
+function scopeSql(viewer: RunViewer, query: StatsQuery): Prisma.Sql {
+  const owner = ownerFrag(viewer, query);
+  const frags = [...(owner ? [owner] : []), ...dateFrags(query)];
+  return frags.length ? Prisma.join(frags, " ") : Prisma.empty;
+}
+
+/** Deletion-date (deleted_at) range fragments, as inclusive UTC day boundaries. */
+function deletedDateFrags(query: StatsQuery): Prisma.Sql[] {
+  const frags: Prisma.Sql[] = [];
+  if (query.from && DATE_RE.test(query.from)) frags.push(Prisma.sql`AND r.deleted_at >= ${`${query.from}T00:00:00.000Z`}`);
+  if (query.to && DATE_RE.test(query.to)) frags.push(Prisma.sql`AND r.deleted_at <= ${`${query.to}T23:59:59.999Z`}`);
+  return frags;
+}
+
+/**
+ * Scope for the deleted-jobs container: owner scope plus the date range applied
+ * to the deletion date (deleted_at), not the processed date — a job is usually
+ * deleted long after it was processed, so this shows jobs deleted within the
+ * selected range.
+ */
+function deletedScopeSql(viewer: RunViewer, query: StatsQuery): Prisma.Sql {
+  const owner = ownerFrag(viewer, query);
+  const frags = [...(owner ? [owner] : []), ...deletedDateFrags(query)];
   return frags.length ? Prisma.join(frags, " ") : Prisma.empty;
 }
 
@@ -81,7 +128,7 @@ export async function getStats(viewer: RunViewer, query: StatsQuery): Promise<St
     FROM processing_runs r
     JOIN step_runs s ON s.processing_id = r.id AND s.step_id = ${STACK_CLASSIFICATION_STEP_ID} AND s.status = 'completed'
     JOIN job_generated_documents d ON d.processing_id = r.id AND d.type = 'resume'
-    WHERE s.output IS NOT NULL AND left(s.output, 1) = '{'
+    WHERE s.output IS NOT NULL AND left(s.output, 1) = '{' AND r.is_deleted = false
     ${scope}
     GROUP BY domain
   `;
@@ -128,10 +175,19 @@ export async function getStats(viewer: RunViewer, query: StatsQuery): Promise<St
       FROM processing_runs r
       JOIN step_runs s ON s.processing_id = r.id AND s.step_id = ${STACK_CLASSIFICATION_STEP_ID} AND s.status = 'completed'
       JOIN job_generated_documents d ON d.processing_id = r.id AND d.type = 'resume'
-      WHERE s.output IS NOT NULL AND left(s.output, 1) = '{' AND r.profile_id IS NOT NULL
+      WHERE s.output IS NOT NULL AND left(s.output, 1) = '{' AND r.profile_id IS NOT NULL AND r.is_deleted = false
       ${scope}
     `;
     activeBusinessDevelopers = rows[0]?.n ?? 0;
+  }
+
+  // Soft-deleted jobs, kept entirely separate from the active metrics above and
+  // surfaced only to admins. A "job" here is any run soft-deleted within the
+  // selected date range (by deletion date) for the owner scope, bucketed by its
+  // classification domain (unclassified → Other).
+  let deleted: DeletedStats | null = null;
+  if (viewer.role === "admin") {
+    deleted = await computeDeletedStats(deletedScopeSql(viewer, query), configured);
   }
 
   return {
@@ -144,5 +200,48 @@ export async function getStats(viewer: RunViewer, query: StatsQuery): Promise<St
       activeBusinessDevelopers,
     },
     domains,
+    deleted,
   };
+}
+
+/**
+ * Breakdown of soft-deleted jobs by engineering domain, within the same scope
+ * (owner/date) as the active stats. A LEFT JOIN keeps jobs that were never
+ * classified; those bucket into "Other". Counted off `is_deleted = true` so
+ * these never overlap the active metrics.
+ */
+async function computeDeletedStats(scope: Prisma.Sql, configured: { name: string; label: string }[]): Promise<DeletedStats> {
+  const rawCounts = await prisma.$queryRaw<{ domain: string | null; count: number }[]>`
+    SELECT (s.output::jsonb ->> 'engineering_domain') AS domain, COUNT(DISTINCT r.id)::int AS count
+    FROM processing_runs r
+    LEFT JOIN step_runs s
+      ON s.processing_id = r.id AND s.step_id = ${STACK_CLASSIFICATION_STEP_ID} AND s.status = 'completed' AND left(s.output, 1) = '{'
+    WHERE r.is_deleted = true
+    ${scope}
+    GROUP BY domain
+  `;
+
+  const byKey = new Map<string, { name: string; label: string; count: number }>();
+  for (const d of configured) {
+    byKey.set(normalizeDomainKey(d.name), { name: d.name, label: d.label || humanizeDomain(d.name), count: 0 });
+  }
+  let other = 0;
+  let total = 0;
+  for (const row of rawCounts) {
+    total += row.count;
+    const key = normalizeDomainKey(row.domain ?? "");
+    const bucket = key ? byKey.get(key) : undefined;
+    if (bucket) bucket.count += row.count;
+    else other += row.count;
+  }
+
+  const domains: DomainStat[] = [...byKey.values()]
+    .filter((d) => d.count > 0)
+    .map((d) => ({ name: d.name, label: d.label, count: d.count, share: total ? Math.round((d.count / total) * 1000) / 10 : 0 }));
+  if (other > 0) {
+    domains.push({ name: OTHER_KEY, label: "Other", count: other, share: total ? Math.round((other / total) * 1000) / 10 : 0 });
+  }
+  domains.sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
+
+  return { total, domains };
 }
