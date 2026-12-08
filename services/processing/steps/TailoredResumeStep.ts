@@ -6,6 +6,7 @@ import { upsertTailoredJson } from "../GeneratedDocumentRepository";
 import { runPromptStep } from "../promptStep";
 import type { StepDefinition } from "../types";
 import { STACK_CLASSIFICATION_STEP_ID } from "./StackClassificationStep";
+import { TOOLS_EXTRACTION_STEP_ID } from "./ToolsExtractionStep";
 
 export const TAILORED_RESUME_STEP_ID = "tailored_resume";
 
@@ -33,13 +34,19 @@ export const TailoredResumeStep: StepDefinition = {
   dependsOn: [STACK_CLASSIFICATION_STEP_ID],
   requiresPrompt: true,
   variables: [
-    { name: "BASE_RESUME_JSON", description: "The base resume JSON for the engineering domain from Step 2 (selected automatically)." },
+    { name: "JOB_TITLE", description: "The job title entered for this run." },
     { name: "PROFILE_INFO_JSON", description: "The signed-in profile's centralized profile JSON." },
     {
       name: "JOB_INFO_JSON",
       description: "Step 2 (Resume / Stack Classification) output JSON.",
       sourceStepId: STACK_CLASSIFICATION_STEP_ID,
     },
+    {
+      name: "TOOLS_EXTRACTION",
+      description: "Validated JSON output of Step 1 (Tools and Frameworks Extraction), exactly as returned.",
+      sourceStepId: TOOLS_EXTRACTION_STEP_ID,
+    },
+    { name: "BASE_RESUME_JSON", description: "The base resume JSON for the engineering domain from Step 2 (selected automatically)." },
   ],
 
   async execute(ctx) {
@@ -59,9 +66,11 @@ export const TailoredResumeStep: StepDefinition = {
     return runPromptStep(
       TAILORED_RESUME_STEP_ID,
       {
-        BASE_RESUME_JSON: parseJson(base.json),
+        JOB_TITLE: ctx.jobTitle,
         PROFILE_INFO_JSON: ctx.profileInfo,
         JOB_INFO_JSON: step2,
+        TOOLS_EXTRACTION: ctx.previousOutputs[TOOLS_EXTRACTION_STEP_ID],
+        BASE_RESUME_JSON: parseJson(base.json),
       },
       ctx,
     );

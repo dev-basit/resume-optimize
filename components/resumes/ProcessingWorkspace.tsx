@@ -89,9 +89,16 @@ function Workspace() {
   const [error, setError] = useState<string | null>(null);
   const [validation, setValidation] = useState<string | null>(null);
   const startingRef = useRef(false);
+  /**
+   * The run id whose saved inputs have been loaded into the fields. Reset on
+   * every (re)selection so opening a run fills the inputs exactly once — polling
+   * a still-running run then never clobbers edits the user makes afterward.
+   */
+  const populatedRunIdRef = useRef<string | null>(null);
 
   const selectRun = useCallback((id: string | null) => {
     storageSet(CURRENT_RUN_KEY, id);
+    populatedRunIdRef.current = null;
     setCurrentRunId(id);
     if (!id) setRun(null);
   }, []);
@@ -129,6 +136,18 @@ function Workspace() {
         const { run: latest } = await request<{ run: ProcessingRun }>(`/api/processing/${currentRunId}`);
         if (cancelled) return;
         setRun(latest);
+        // First load of this selection: mirror the run's saved inputs into the
+        // fields so opening a run shows the job it was created from.
+        if (populatedRunIdRef.current !== latest.id) {
+          populatedRunIdRef.current = latest.id;
+          setJobTitle(latest.jobTitle);
+          storageSet(TITLE_DRAFT_KEY, latest.jobTitle);
+          setTitleError(null);
+          setJobDescription(latest.jobDescription);
+          storageSet(DRAFT_KEY, latest.jobDescription);
+          setJobUrl(latest.jobUrl);
+          storageSet(URL_DRAFT_KEY, latest.jobUrl);
+        }
         if (latest.status === "running" || latest.status === "pending") {
           timer = setTimeout(poll, POLL_MS);
         } else {

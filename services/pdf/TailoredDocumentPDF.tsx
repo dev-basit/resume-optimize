@@ -387,15 +387,44 @@ function sectionBlocks(value: unknown, kp: string): ReactNode[] {
     ));
 }
 
+/** Flatten the core_skills value to a single comma-separated line, whatever its
+ *  shape (array of strings, a plain string, or objects carrying skill values). */
+function coreSkillsLine(value: unknown): string {
+  const flatten = (v: unknown): string[] => {
+    if (typeof v === "string") return [v];
+    if (Array.isArray(v)) return v.flatMap(flatten);
+    if (v && typeof v === "object") {
+      const o = v as Record<string, unknown>;
+      const skills = get(o, "skills", "items");
+      return skills !== undefined ? flatten(skills) : Object.values(o).flatMap(flatten);
+    }
+    return [];
+  };
+  return flatten(value).map((s) => s.trim()).filter(Boolean).join(",  ");
+}
+
 function ResumeDocument({ data }: { data: Record<string, unknown> }) {
   const info = asObject(getLoose(data, "Personal Info", "personalInfo", "basics", "header"));
-  // Render sections in the JSON's own order, skipping the header block.
-  const infoKeyNorm = new Set(["personalinfo", "basics", "header"]);
+  const coreSkills = coreSkillsLine(getLoose(data, "Core Skills", "core_skills", "coreSkills"));
+  // Render sections in the JSON's own order, skipping the header block and the
+  // core skills block (rendered explicitly below, directly under the header).
+  const skipKeyNorm = new Set(["personalinfo", "basics", "header", "coreskills"]);
   const sections = Object.entries(data).filter(
-    ([k]) => !infoKeyNorm.has(k.toLowerCase().replace(/[^a-z0-9]+/g, "")),
+    ([k]) => !skipKeyNorm.has(k.toLowerCase().replace(/[^a-z0-9]+/g, "")),
   );
   // Flat block list under the Page (see note above) so keep-with-next works.
   const blocks: ReactNode[] = [<ResumeHeader key="__header" info={info} />];
+  // Core Skills: directly below Profile Information, before Professional Summary.
+  if (coreSkills) {
+    blocks.push(
+      <Text key="__coreskills__h" style={styles.sectionHeading} minPresenceAhead={SECTION_HEADING_KEEP}>
+        Core Skills
+      </Text>,
+      <Text key="__coreskills" style={styles.skillRow}>
+        {coreSkills}
+      </Text>,
+    );
+  }
   for (const [key, value] of sections) {
     if (value == null || (Array.isArray(value) && value.length === 0) || value === "") continue;
     blocks.push(
