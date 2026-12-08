@@ -452,9 +452,11 @@ function ResumeDocument({ data }: { data: Record<string, unknown> }) {
 const CL_META = new Set(["subject", "greeting", "closing", "name", "title", "email", "website", "linkedin", "github", "medium", "phone"]);
 const normKey = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "");
 
-function CoverLetterHeader({ data }: { data: Record<string, unknown> }) {
+function CoverLetterHeader({ data, titleOverride }: { data: Record<string, unknown>; titleOverride?: string }) {
   const name = asString(getLoose(data, "Name"));
-  const title = asString(getLoose(data, "Title"));
+  // Professional title comes from the tailored resume JSON (passed in) so the
+  // header matches the footer; fall back to the cover letter's own Title.
+  const title = asString(titleOverride) || asString(getLoose(data, "Title"));
   const email = asString(getLoose(data, "Email"));
   // The portfolio link lives in "Website"; "Portfolio" is a body paragraph here.
   const website = asString(getLoose(data, "Website"));
@@ -488,21 +490,34 @@ function CoverLetterHeader({ data }: { data: Record<string, unknown> }) {
   );
 }
 
-function CoverLetterDocument({ data }: { data: Record<string, unknown> }) {
-  const subjectValue = asString(getLoose(data, "Subject"));
+function CoverLetterDocument({
+  data,
+  titleOverride,
+  subjectOverride,
+}: {
+  data: Record<string, unknown>;
+  titleOverride?: string;
+  subjectOverride?: string;
+}) {
+  // Subject uses the original job title from the JD (passed in), always prefixed
+  // with "Applying for"; fall back to the cover letter's own Subject if none.
+  const jobTitle = asString(subjectOverride);
+  const applying = jobTitle && !/^applying for\b/i.test(jobTitle) ? `Applying for ${jobTitle}` : jobTitle;
+  const subjectValue = applying || asString(getLoose(data, "Subject"));
   // The reference prints "Subject: <value>"; keep a prefix the content already has.
   const subject = subjectValue && !/^subject\s*:/i.test(subjectValue) ? `Subject: ${subjectValue}` : subjectValue;
   const greeting = asString(getLoose(data, "Greeting"));
   const closing = asString(getLoose(data, "Closing"));
   const name = asString(getLoose(data, "Name"));
-  const title = asString(getLoose(data, "Title"));
+  // Footer title mirrors the header: tailored resume title, else the cover letter's.
+  const title = asString(titleOverride) || asString(getLoose(data, "Title"));
   // Body paragraphs: any non-meta string field, in document order.
   const body = Object.entries(data).filter(([k, v]) => typeof v === "string" && v.trim() && !CL_META.has(normKey(k)));
 
   return (
     <Document>
       <Page size="A4" style={styles.page}>
-        <CoverLetterHeader data={data} />
+        <CoverLetterHeader data={data} titleOverride={titleOverride} />
         {subject ? <Text style={styles.clSubject}>{subject}</Text> : null}
         {greeting ? <Text style={styles.clGreeting}>{greeting}</Text> : null}
         {body.map(([key, value]) => (
@@ -520,10 +535,22 @@ function CoverLetterDocument({ data }: { data: Record<string, unknown> }) {
 
 /* -------------------------------- render ---------------------------------- */
 
-/** Render a tailored document JSON to a PDF buffer (serialized, never concurrent). */
-export async function generateTailoredPdf(type: DocumentType, data: unknown): Promise<Buffer> {
+/** Render a tailored document JSON to a PDF buffer (serialized, never concurrent).
+ *  For a cover letter, `coverLetter.title` (from the tailored resume JSON) sets
+ *  the header/footer professional title and `coverLetter.subject` (the original
+ *  JD job title) sets the subject line. Ignored for resumes. */
+export async function generateTailoredPdf(
+  type: DocumentType,
+  data: unknown,
+  coverLetter?: { title?: string; subject?: string },
+): Promise<Buffer> {
   registerPdfFonts();
   const obj = asObject(data);
-  const doc = type === "resume" ? <ResumeDocument data={obj} /> : <CoverLetterDocument data={obj} />;
+  const doc =
+    type === "resume" ? (
+      <ResumeDocument data={obj} />
+    ) : (
+      <CoverLetterDocument data={obj} titleOverride={coverLetter?.title} subjectOverride={coverLetter?.subject} />
+    );
   return serializeRender(() => renderToBuffer(doc));
 }

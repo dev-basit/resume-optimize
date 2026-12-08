@@ -1,4 +1,5 @@
 import "server-only";
+import { prisma } from "@/lib/database/prisma";
 import { AppError } from "@/lib/errors";
 import { parseJson } from "@/lib/jsonValue";
 import * as docs from "@/services/processing/GeneratedDocumentRepository";
@@ -48,6 +49,19 @@ function fileNameFor(type: DocumentType, data: unknown): string {
 }
 
 /**
+ * Title inputs for the cover letter PDF: the professional title from the tailored
+ * resume JSON (used in both header and footer) and the original job title entered
+ * for the run (used in the subject line). Either may be empty if unavailable, in
+ * which case the renderer keeps the cover letter JSON's own values.
+ */
+async function coverLetterTitles(processingId: string): Promise<{ title: string; subject: string }> {
+  const resumeJson = await docs.getTailoredJson(processingId, "resume");
+  const title = resumeJson && resumeJson !== "{}" ? nameAndTitle("resume", parseJson(resumeJson)).title : "";
+  const run = await prisma.processingRun.findUnique({ where: { id: processingId }, select: { jobTitle: true } });
+  return { title, subject: asString(run?.jobTitle) };
+}
+
+/**
  * Part B: render the stored tailored JSON to a PDF through the NPM package and
  * store it for display/download. The JSON is passed to the component unchanged.
  */
@@ -58,7 +72,10 @@ export async function renderAndStorePdf(processingId: string, type: DocumentType
     throw new AppError("NO_TAILORED_JSON", `The tailored ${label} has not been generated yet.`, 409);
   }
   const data = parseJson(jsonText);
-  const pdf = await generateTailoredPdf(type, data);
+  // For the cover letter, the professional title (header + footer) comes from the
+  // tailored resume JSON, and the subject line from the original JD job title.
+  const coverLetter = type === "cover_letter" ? await coverLetterTitles(processingId) : undefined;
+  const pdf = await generateTailoredPdf(type, data, coverLetter);
   const fileName = fileNameFor(type, data);
   await docs.savePdf(processingId, type, new Uint8Array(pdf), fileName);
   return docs.getStatus(processingId, type);
