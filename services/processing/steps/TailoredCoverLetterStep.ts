@@ -1,4 +1,5 @@
 import "server-only";
+import { nowIso } from "@/lib/database/prisma";
 import { AppError } from "@/lib/errors";
 import { parseJson } from "@/lib/jsonValue";
 import { resolveTemplateJson } from "@/services/domains/EngineeringDomainService";
@@ -9,6 +10,41 @@ import { STACK_CLASSIFICATION_STEP_ID } from "./StackClassificationStep";
 import { TAILORED_RESUME_STEP_ID, engineeringDomainOf } from "./TailoredResumeStep";
 
 export const TAILORED_COVER_LETTER_STEP_ID = "tailored_cover_letter";
+
+/** Case/format-insensitive key lookup ("Follow-Up" == "follow_up" == "followUp"). */
+function looseGet(obj: Record<string, unknown>, ...candidates: string[]): unknown {
+  const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "");
+  const want = new Set(candidates.map(norm));
+  for (const [k, v] of Object.entries(obj)) if (want.has(norm(k))) return v;
+  return undefined;
+}
+
+/** A follow-up message value as a string (missing → ""), preserving its formatting. */
+function messageString(value: unknown): string {
+  return typeof value === "string" ? value : value == null ? "" : String(value);
+}
+
+/**
+ * The four follow-up messages from the cover letter JSON's root-level "Follow-Up"
+ * object (keys First/Second/Third/Fourth). Any missing message becomes "". Line
+ * breaks and formatting are preserved verbatim.
+ */
+export function extractFollowUpMessages(output: unknown): {
+  first: string;
+  second: string;
+  third: string;
+  fourth: string;
+} {
+  const root = output && typeof output === "object" && !Array.isArray(output) ? (output as Record<string, unknown>) : {};
+  const raw = looseGet(root, "Follow-Up", "FollowUp", "FollowUps", "follow_up_messages");
+  const fu = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+  return {
+    first: messageString(looseGet(fu, "First", "FirstFollowUp", "1")),
+    second: messageString(looseGet(fu, "Second", "SecondFollowUp", "2")),
+    third: messageString(looseGet(fu, "Third", "ThirdFollowUp", "3")),
+    fourth: messageString(looseGet(fu, "Fourth", "FourthFollowUp", "4")),
+  };
+}
 
 /**
  * Step 4 (Part A): tailor the engineering domain's base cover letter JSON to the
@@ -66,5 +102,18 @@ export const TailoredCoverLetterStep: StepDefinition = {
 
   async persist(db, processingId, output) {
     await upsertTailoredJson(db, processingId, "cover_letter", JSON.stringify(output ?? {}));
+    // Also store the four follow-up messages on the job so the Follow-Up screen
+    // can copy each one. Re-written on every (re)generation; missing ones are "".
+    const messages = extractFollowUpMessages(output);
+    await db.processingRun.update({
+      where: { id: processingId },
+      data: {
+        firstFollowUp: messages.first,
+        secondFollowUp: messages.second,
+        thirdFollowUp: messages.third,
+        fourthFollowUp: messages.fourth,
+        updatedAt: nowIso(),
+      },
+    });
   },
 };

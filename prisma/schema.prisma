@@ -78,6 +78,14 @@ model ProcessingRun {
   // When the job was soft-deleted (ISO-8601). Null while active. Used by the
   // admin deleted-jobs stats to filter by deletion date within the date range.
   deletedAt        String? @map("deleted_at")
+  // The four follow-up messages generated with the tailored cover letter (Step 4),
+  // extracted from the cover letter JSON's root-level "Follow-Up" object and saved
+  // per job so the Follow-Up screen can copy each. Empty until a cover letter is
+  // generated; re-written whenever it is regenerated. Native String columns.
+  firstFollowUp    String  @default("") @map("first_follow_up")
+  secondFollowUp   String  @default("") @map("second_follow_up")
+  thirdFollowUp    String  @default("") @map("third_follow_up")
+  fourthFollowUp   String  @default("") @map("fourth_follow_up")
 
   selectedResume Resume?                @relation(fields: [selectedResumeId], references: [id], onDelete: SetNull)
   profile        Profile?               @relation(fields: [profileId], references: [id], onDelete: SetNull)

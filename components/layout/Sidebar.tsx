@@ -29,6 +29,17 @@ const NAV: NavItem[] = [
     icon: <path strokeLinecap="round" strokeLinejoin="round" d="M12 8v4l2.5 2.5M3.05 11a9 9 0 1 1 .5 4m-.5 4v-4m0 0h4" />,
   },
   {
+    href: "/follow-up",
+    label: "Follow-Up",
+    icon: (
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        d="M15 17h5l-1.4-1.4A2 2 0 0 1 18 14.2V11a6 6 0 0 0-4-5.66V5a2 2 0 1 0-4 0v.34A6 6 0 0 0 6 11v3.2a2 2 0 0 1-.6 1.4L4 17h5m6 0v1a3 3 0 1 1-6 0v-1m6 0H9"
+      />
+    ),
+  },
+  {
     href: "/stats",
     label: "Stats",
     icon: <path strokeLinecap="round" strokeLinejoin="round" d="M4 19V5m0 14h16M8 17v-5m4 5V9m4 8v-7" />,
