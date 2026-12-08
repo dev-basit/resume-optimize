@@ -248,9 +248,12 @@ function ContactRow({
               href={contact.profileUrl ?? "#"}
               target="_blank"
               rel="noopener noreferrer"
+              title={contact.profileUrl ?? undefined}
               className="inline-block max-w-[12rem] break-all text-indigo-600 underline-offset-2 hover:underline dark:text-indigo-400"
             >
-              {contact.profileUrl}
+              {contact.profileUrl && contact.profileUrl.length > 50
+                ? `${contact.profileUrl.slice(0, 50)}...`
+                : contact.profileUrl}
             </a>
           ) : (
             <span className="inline-block max-w-[12rem] break-all text-zinc-800 dark:text-zinc-200">{contact.email}</span>
