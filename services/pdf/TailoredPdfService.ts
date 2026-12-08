@@ -40,12 +40,22 @@ function nameAndTitle(type: DocumentType, data: unknown): { name: string; title:
   return { name: asString(obj.Name), title: asString(obj.Title) };
 }
 
-/** Download file name: "<Name> - <Resume|Cover-Letter> - <Title>.pdf", from the tailored JSON. */
-function fileNameFor(type: DocumentType, data: unknown): string {
-  const { name, title } = nameAndTitle(type, data);
+/**
+ * Download file name: "<Name> - <Resume|Cover-Letter> - <Job Title>.pdf". The
+ * candidate name comes from the tailored JSON; the job title is the original one
+ * entered for the run (dropped from the name if unavailable).
+ */
+function fileNameFor(type: DocumentType, data: unknown, jobTitle: string): string {
+  const { name } = nameAndTitle(type, data);
   const kind = type === "resume" ? "Resume" : "Cover-Letter";
-  const parts = [titleCaseWords(name), kind, titleCaseWords(title)].filter(Boolean);
+  const parts = [titleCaseWords(name), kind, titleCaseWords(jobTitle)].filter(Boolean);
   return `${parts.join(" - ")}.pdf`;
+}
+
+/** The original job title entered for the run (empty if unavailable). */
+async function originalJobTitle(processingId: string): Promise<string> {
+  const run = await prisma.processingRun.findUnique({ where: { id: processingId }, select: { jobTitle: true } });
+  return asString(run?.jobTitle);
 }
 
 /**
@@ -54,11 +64,10 @@ function fileNameFor(type: DocumentType, data: unknown): string {
  * for the run (used in the subject line). Either may be empty if unavailable, in
  * which case the renderer keeps the cover letter JSON's own values.
  */
-async function coverLetterTitles(processingId: string): Promise<{ title: string; subject: string }> {
+async function coverLetterTitles(processingId: string, subject: string): Promise<{ title: string; subject: string }> {
   const resumeJson = await docs.getTailoredJson(processingId, "resume");
   const title = resumeJson && resumeJson !== "{}" ? nameAndTitle("resume", parseJson(resumeJson)).title : "";
-  const run = await prisma.processingRun.findUnique({ where: { id: processingId }, select: { jobTitle: true } });
-  return { title, subject: asString(run?.jobTitle) };
+  return { title, subject };
 }
 
 /**
@@ -72,11 +81,12 @@ export async function renderAndStorePdf(processingId: string, type: DocumentType
     throw new AppError("NO_TAILORED_JSON", `The tailored ${label} has not been generated yet.`, 409);
   }
   const data = parseJson(jsonText);
+  const jobTitle = await originalJobTitle(processingId);
   // For the cover letter, the professional title (header + footer) comes from the
   // tailored resume JSON, and the subject line from the original JD job title.
-  const coverLetter = type === "cover_letter" ? await coverLetterTitles(processingId) : undefined;
+  const coverLetter = type === "cover_letter" ? await coverLetterTitles(processingId, jobTitle) : undefined;
   const pdf = await generateTailoredPdf(type, data, coverLetter);
-  const fileName = fileNameFor(type, data);
+  const fileName = fileNameFor(type, data, jobTitle);
   await docs.savePdf(processingId, type, new Uint8Array(pdf), fileName);
   return docs.getStatus(processingId, type);
 }
