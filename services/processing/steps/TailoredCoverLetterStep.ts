@@ -4,6 +4,7 @@ import { AppError } from "@/lib/errors";
 import { parseJson } from "@/lib/jsonValue";
 import { resolveTemplateJson } from "@/services/domains/EngineeringDomainService";
 import { upsertTailoredJson } from "../GeneratedDocumentRepository";
+import { applyIdentityToCoverLetter, requireProfileIdentity } from "../profileIdentity";
 import { runPromptStep } from "../promptStep";
 import type { StepDefinition } from "../types";
 import { STACK_CLASSIFICATION_STEP_ID } from "./StackClassificationStep";
@@ -75,6 +76,8 @@ export const TailoredCoverLetterStep: StepDefinition = {
   ],
 
   async execute(ctx) {
+    // Validate the signed-in profile before spending an AI call on it.
+    const identity = requireProfileIdentity(ctx.profileInfo);
     const step2 = ctx.previousOutputs[STACK_CLASSIFICATION_STEP_ID];
     const domain = engineeringDomainOf(step2);
     if (!domain) {
@@ -88,16 +91,20 @@ export const TailoredCoverLetterStep: StepDefinition = {
         422,
       );
     }
-    return runPromptStep(
+    const tailoredResume = ctx.previousOutputs[TAILORED_RESUME_STEP_ID];
+    const result = await runPromptStep(
       TAILORED_COVER_LETTER_STEP_ID,
       {
         BASE_COVER_LETTER_JSON: parseJson(base.json),
         PROFILE_INFO_JSON: ctx.profileInfo,
         JOB_INFO_JSON: step2,
-        TAILORED_RESUME_JSON: ctx.previousOutputs[TAILORED_RESUME_STEP_ID],
+        TAILORED_RESUME_JSON: tailoredResume,
       },
       ctx,
     );
+    // The candidate's name and contact details always come from the profile
+    // (title from the tailored resume), never from the base template.
+    return { ...result, output: applyIdentityToCoverLetter(result.output, identity, tailoredResume) };
   },
 
   async persist(db, processingId, output) {

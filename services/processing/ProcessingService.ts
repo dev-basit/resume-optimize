@@ -8,6 +8,7 @@ import { modelConfigProblems } from "@/services/settings/ModelConfigService";
 import type { ProcessingRun, ProcessingRunSummary, RunViewer } from "@/types/processing";
 import { isPipelineRunning } from "./ProcessingPipeline";
 import * as repo from "./ProcessingRepository";
+import { assertProfileIdentity } from "./profileIdentity";
 import { listSteps } from "./registry";
 
 /**
@@ -82,7 +83,7 @@ function validateJobUrl(raw: unknown): string {
   return url;
 }
 
-/** Create a processing run. The caller schedules runPipeline(id). */
+/** Create a processing run. The caller schedules runPipeline(id, signedInProfileId). */
 export async function startProcessing(input: {
   jobTitle?: unknown;
   jobDescription?: unknown;
@@ -93,6 +94,7 @@ export async function startProcessing(input: {
   const jobDescription = validateJobDescription(input.jobDescription);
   const jobUrl = validateJobUrl(input.jobUrl);
   const profileId = input.profileId ?? null;
+  await assertProfileIdentity(profileId);
   await assertReady();
   await repo.recoverStaleRuns();
 
@@ -139,6 +141,7 @@ export async function retryProcessing(viewer: RunViewer, id: string): Promise<Pr
   if (run.status === "running" || isPipelineRunning(id)) {
     throw new AppError("DUPLICATE_PROCESSING", "This run is already processing.", 409, { processingId: id });
   }
+  await assertProfileIdentity(viewer.id);
   await assertReady();
   await repo.ensureStepRows(id, listSteps().map((s) => ({ id: s.id, order: s.order })));
   await repo.resetUnfinishedSteps(id);

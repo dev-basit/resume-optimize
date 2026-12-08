@@ -11,6 +11,6 @@ export const POST = handle("api/processing/[id]/retry", async (_req: Request, ct
   const profile = await requireProfile();
   const { id } = await ctx.params;
   const run = await retryProcessing(profile, id);
-  after(() => runPipeline(run.id));
+  after(() => runPipeline(run.id, profile.id));
   return json({ run }, 202);
 });

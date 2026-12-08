@@ -3,6 +3,7 @@ import { AppError } from "@/lib/errors";
 import { parseJson } from "@/lib/jsonValue";
 import { resolveTemplateJson } from "@/services/domains/EngineeringDomainService";
 import { upsertTailoredJson } from "../GeneratedDocumentRepository";
+import { applyIdentityToResume, requireProfileIdentity } from "../profileIdentity";
 import { runPromptStep } from "../promptStep";
 import type { StepDefinition } from "../types";
 import { STACK_CLASSIFICATION_STEP_ID } from "./StackClassificationStep";
@@ -50,6 +51,8 @@ export const TailoredResumeStep: StepDefinition = {
   ],
 
   async execute(ctx) {
+    // Validate the signed-in profile before spending an AI call on it.
+    const identity = requireProfileIdentity(ctx.profileInfo);
     const step2 = ctx.previousOutputs[STACK_CLASSIFICATION_STEP_ID];
     const domain = engineeringDomainOf(step2);
     if (!domain) {
@@ -63,7 +66,7 @@ export const TailoredResumeStep: StepDefinition = {
         422,
       );
     }
-    return runPromptStep(
+    const result = await runPromptStep(
       TAILORED_RESUME_STEP_ID,
       {
         JOB_TITLE: ctx.jobTitle,
@@ -74,6 +77,9 @@ export const TailoredResumeStep: StepDefinition = {
       },
       ctx,
     );
+    // The candidate's name and contact details always come from the profile,
+    // never from the base template the model was given.
+    return { ...result, output: applyIdentityToResume(result.output, identity) };
   },
 
   // Store the tailored JSON verbatim for retrieval, regeneration and PDF rendering.

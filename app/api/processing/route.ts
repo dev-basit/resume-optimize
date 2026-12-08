@@ -35,6 +35,6 @@ export const POST = handle("api/processing", async (request: Request) => {
     jobUrl: body?.jobUrl,
     profileId: profile.id,
   });
-  after(() => runPipeline(run.id));
+  after(() => runPipeline(run.id, profile.id));
   return json({ run }, 202);
 });

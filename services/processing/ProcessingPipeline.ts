@@ -22,11 +22,11 @@ export function isPipelineRunning(processingId: string): boolean {
  * The first failure stops the pipeline; earlier results are preserved and
  * later steps are marked skipped. Never throws.
  */
-export async function runPipeline(processingId: string): Promise<void> {
+export async function runPipeline(processingId: string, signedInProfileId: string): Promise<void> {
   if (running.has(processingId)) return;
   running.add(processingId);
   try {
-    await execute(processingId);
+    await execute(processingId, signedInProfileId);
   } catch (error) {
     // Persistence failed outside a step (e.g. the database became unavailable).
     console.error(`[processing] run=${processingId} pipeline_error:`, error instanceof Error ? error.message : error);
@@ -40,11 +40,13 @@ export async function runPipeline(processingId: string): Promise<void> {
   }
 }
 
-async function execute(processingId: string) {
+async function execute(processingId: string, signedInProfileId: string) {
   const run = await repo.getRun(processingId);
   const ai = getAIProvider();
-  // Resolved once per run; updates to the profile JSON apply on the next run/retry.
-  const profileInfo = run.profileId ? parseJson(await getProfileInfoJson(run.profileId)) : {};
+  // Always the profile JSON of the user who started (or retried) this run,
+  // resolved once per run; profile edits apply on the next run/retry. Steps 3
+  // and 4 validate it and take the candidate's identity from it.
+  const profileInfo = parseJson(await getProfileInfoJson(signedInProfileId));
   const previousOutputs: Record<string, unknown> = {};
 
   for (const step of listSteps()) {
