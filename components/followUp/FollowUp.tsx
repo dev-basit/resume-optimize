@@ -287,8 +287,8 @@ export function FollowUp() {
         title="Follow-Up"
         description={
           isAdmin
-            ? "Jobs with a follow-up pending, across all users. Switch tabs for each follow-up stage."
-            : "Your jobs with a follow-up pending. Switch tabs for each follow-up stage."
+            ? "Jobs with a follow-up pending, across all users. Switch tabs for each follow-up stage. A job appears here only after you add a LinkedIn or email contact for it."
+            : "Your jobs with a follow-up pending. Switch tabs for each follow-up stage. A job appears here only after you add a LinkedIn or email contact for it."
         }
         actions={
           <button type="button" className={buttonStyles.secondary} onClick={() => void load()} disabled={loading}>
