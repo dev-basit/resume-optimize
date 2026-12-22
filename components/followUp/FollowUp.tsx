@@ -199,7 +199,7 @@ export function FollowUp() {
   // Filters / view state.
   const [tab, setTab] = useState(1);
   const [userType, setUserType] = useState<UserType>("");
-  const [sort, setSort] = useState<Sort>("newest");
+  const [sort, setSort] = useState<Sort>("oldest");
   const [page, setPage] = useState(1);
 
   const [data, setData] = useState<FollowUpQueuePage | null>(null);
