@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { PageHeader } from "@/components/layout/Sidebar";
 import { Alert, Chip, Spinner, buttonStyles, cx, inputStyles, labelStyles } from "@/components/resume/ui";
 import { JobHistoryTableSkeleton } from "@/components/ui/Skeleton";
@@ -12,6 +12,27 @@ import type { Role } from "@/types/profile";
 const PAGE_SIZE = 10;
 
 type Sort = "newest" | "oldest";
+
+const SORT_KEY = "follow-up:sort";
+
+/** Newest first by default; a saved choice wins. */
+function readSort(): Sort {
+  try {
+    return localStorage.getItem(SORT_KEY) === "oldest" ? "oldest" : "newest";
+  } catch {
+    return "newest";
+  }
+}
+
+function writeSort(sort: Sort) {
+  try {
+    localStorage.setItem(SORT_KEY, sort);
+  } catch {
+    // storage unavailable: the choice won't survive navigation
+  }
+}
+
+const noopSubscribe = () => () => {};
 
 /** The four follow-up tabs, in order. */
 const TABS: { number: number; label: string }[] = [
@@ -199,7 +220,10 @@ export function FollowUp() {
   // Filters / view state.
   const [tab, setTab] = useState(1);
   const [userType, setUserType] = useState<UserType>("");
-  const [sort, setSort] = useState<Sort>("oldest");
+  // The saved sort is unknown (null) until hydrated, so the first load waits for it.
+  const savedSort = useSyncExternalStore<Sort | null>(noopSubscribe, readSort, () => null);
+  const [chosenSort, setChosenSort] = useState<Sort | null>(null);
+  const sort = chosenSort ?? savedSort;
   const [page, setPage] = useState(1);
 
   const [data, setData] = useState<FollowUpQueuePage | null>(null);
@@ -229,6 +253,7 @@ export function FollowUp() {
 
   const load = useCallback(
     async (silent = false) => {
+      if (!sort) return;
       setLoading(true);
       setError(null);
       try {
@@ -262,8 +287,9 @@ export function FollowUp() {
     setUserType(value);
     setPage(1);
   }
-  function toggleSort() {
-    setSort((s) => (s === "newest" ? "oldest" : "newest"));
+  function changeSort(value: Sort) {
+    setChosenSort(value);
+    writeSort(value);
     setPage(1);
   }
   // Expand a row, collapsing any other; clicking the open row collapses it.
@@ -291,10 +317,24 @@ export function FollowUp() {
             : "Your jobs with a follow-up pending. Switch tabs for each follow-up stage. A job appears here only after you add a LinkedIn or email contact for it."
         }
         actions={
-          <button type="button" className={buttonStyles.secondary} onClick={() => void load()} disabled={loading}>
-            {loading ? <Spinner /> : null}
-            Refresh
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="w-56">
+              <select
+                aria-label="Sort by processed date"
+                title="Sort by processed date"
+                className={inputStyles}
+                value={sort ?? "newest"}
+                onChange={(e) => changeSort(e.target.value as Sort)}
+              >
+                <option value="newest">Descending (newest first)</option>
+                <option value="oldest">Ascending (oldest first)</option>
+              </select>
+            </div>
+            <button type="button" className={buttonStyles.secondary} onClick={() => void load()} disabled={loading}>
+              {loading ? <Spinner /> : null}
+              Refresh
+            </button>
+          </div>
         }
       />
 
@@ -396,16 +436,16 @@ export function FollowUp() {
                   <th scope="col" className="px-4 py-3 font-medium">
                     <button
                       type="button"
-                      onClick={toggleSort}
+                      onClick={() => changeSort(sort === "oldest" ? "newest" : "oldest")}
                       className="inline-flex items-center gap-1 font-medium uppercase tracking-wide hover:text-zinc-900 dark:hover:text-zinc-100"
                       title={
-                        sort === "newest"
-                          ? "Sorted newest first — click for oldest first"
-                          : "Sorted oldest first — click for newest first"
+                        sort === "oldest"
+                          ? "Sorted oldest first — click for newest first"
+                          : "Sorted newest first — click for oldest first"
                       }
                     >
                       Processed
-                      <span aria-hidden>{sort === "newest" ? "↓" : "↑"}</span>
+                      <span aria-hidden>{sort === "oldest" ? "↑" : "↓"}</span>
                     </button>
                   </th>
                   <th scope="col" className="px-4 py-3 font-medium">
