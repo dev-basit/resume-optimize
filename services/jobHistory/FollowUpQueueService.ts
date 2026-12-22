@@ -1,6 +1,7 @@
 import "server-only";
 import { Prisma, prisma } from "@/lib/database/prisma";
 import { toRole } from "@/services/profiles/ProfileService";
+import { getFollowUpIntervals } from "@/services/settings/FollowUpSettingsService";
 import type { ProcessingStatus, RunViewer } from "@/types/processing";
 import type { Role } from "@/types/profile";
 import type { JobHistoryRecord } from "./JobHistoryService";
@@ -13,6 +14,10 @@ import type { JobHistoryRecord } from "./JobHistoryService";
  * recorded — the same rule the Job History follow-up modal uses. A job is
  * pending for tab N when at least one of its contacts' next follow-up is N, so a
  * job with contacts at different stages can appear under more than one tab.
+ *
+ * LinkedIn contacts only count once their connection is accepted. The exception
+ * is a job whose contacts are all pending LinkedIn connections (no email): it
+ * moves through the stages by date, using the configured follow-up intervals.
  *
  * Scope mirrors JobHistoryService exactly: a business developer only ever sees
  * their own jobs; an admin sees all, and may narrow by creator role (user type).
@@ -81,16 +86,54 @@ function nextPending(trackNumbers: number[]): number | null {
   return null;
 }
 
-/** Follow-up numbers (1..4) currently pending for a job: the union of each
- *  contact's next not-yet-recorded attempt. A contact with all four recorded
- *  contributes nothing. */
-function pendingNumbersForJob(contacts: { tracks: { followUpNumber: number }[] }[]): Set<number> {
-  const pending = new Set<number>();
-  for (const c of contacts) {
-    const next = nextPending(c.tracks.map((t) => t.followUpNumber));
-    if (next !== null) pending.add(next);
+interface QueueContact {
+  type: string;
+  connectionStatus: string | null;
+  createdAt: string;
+  tracks: { followUpNumber: number; followUpDate: string }[];
+}
+
+/** Add `days` to a YYYY-MM-DD date in UTC, as the follow-up contacts panel does. */
+function addDaysYmd(ymd: string, days: number): string {
+  const date = new Date(`${ymd}T00:00:00.000Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+/**
+ * The stage of a pending LinkedIn contact on a job with nothing else to follow
+ * up. Each stage is scheduled its configured interval after the previous one
+ * (the recorded attempt date if there is one, otherwise the previous scheduled
+ * date, starting from the day the contact was added). The contact stays in a
+ * stage through its scheduled date, and has none left once the last has passed.
+ */
+function scheduledStage(contact: QueueContact, intervals: number[], today: string): number | null {
+  const attemptDates = new Map(contact.tracks.map((t) => [t.followUpNumber, t.followUpDate]));
+  let previous = contact.createdAt.slice(0, 10);
+  for (const n of FOLLOW_UP_NUMBERS) {
+    const attempted = attemptDates.get(n);
+    if (attempted) {
+      previous = attempted;
+      continue;
+    }
+    const scheduled = addDaysYmd(previous, intervals[n - 1]);
+    if (today <= scheduled) return n;
+    previous = scheduled;
   }
-  return pending;
+  return null;
+}
+
+/** Follow-up numbers (1..4) currently pending for a job: the union of each
+ *  eligible contact's next not-yet-recorded attempt. A contact with all four
+ *  recorded contributes nothing, nor does a LinkedIn contact that has not
+ *  accepted — unless the job has only such contacts (see scheduledStage). */
+function pendingNumbersForJob(contacts: QueueContact[], intervals: number[], today: string): Set<number> {
+  const eligible = contacts.filter((c) => c.type !== "LINKEDIN_MESSAGE" || c.connectionStatus === "ACCEPTED");
+  const stages =
+    eligible.length > 0
+      ? eligible.map((c) => nextPending(c.tracks.map((t) => t.followUpNumber)))
+      : contacts.map((c) => scheduledStage(c, intervals, today));
+  return new Set(stages.filter((n) => n !== null));
 }
 
 export async function getFollowUpQueue(viewer: RunViewer, query: FollowUpQueueQuery): Promise<FollowUpQueuePage> {
@@ -115,6 +158,7 @@ export async function getFollowUpQueue(viewer: RunViewer, query: FollowUpQueueQu
     where.profileId = viewer.id;
   }
 
+  const intervals = await getFollowUpIntervals();
   const rows = await prisma.processingRun.findMany({
     where,
     orderBy: { createdAt: orderDir },
@@ -132,8 +176,15 @@ export async function getFollowUpQueue(viewer: RunViewer, query: FollowUpQueueQu
       thirdFollowUp: true,
       fourthFollowUp: true,
       profile: { select: { id: true, username: true, role: true } },
-      // Each contact's recorded attempt numbers decide which follow-up is next.
-      followUps: { select: { tracks: { select: { followUpNumber: true } } } },
+      // Each contact's eligibility and recorded attempts decide which follow-up is next.
+      followUps: {
+        select: {
+          type: true,
+          connectionStatus: true,
+          createdAt: true,
+          tracks: { select: { followUpNumber: true, followUpDate: true } },
+        },
+      },
       // Only the classification step's output is needed to derive the category.
       steps: {
         where: { stepId: STACK_CLASSIFICATION_STEP_ID },
@@ -144,9 +195,10 @@ export async function getFollowUpQueue(viewer: RunViewer, query: FollowUpQueueQu
   });
 
   const counts: Record<number, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
+  const today = new Date().toISOString().slice(0, 10);
   const matching: typeof rows = [];
   for (const row of rows) {
-    const pending = pendingNumbersForJob(row.followUps);
+    const pending = pendingNumbersForJob(row.followUps, intervals, today);
     for (const n of FOLLOW_UP_NUMBERS) if (pending.has(n)) counts[n] += 1;
     if (pending.has(followUpNumber)) matching.push(row);
   }
