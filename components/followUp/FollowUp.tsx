@@ -5,6 +5,7 @@ import { PageHeader } from "@/components/layout/Sidebar";
 import { Alert, Chip, Spinner, buttonStyles, cx, inputStyles, labelStyles } from "@/components/resume/ui";
 import { JobHistoryTableSkeleton } from "@/components/ui/Skeleton";
 import { FollowUpContactsPanel } from "@/components/jobHistory/FollowUpContactsPanel";
+import { JobDocumentDownloads } from "./JobDocumentDownloads";
 import { errorMessage, request } from "@/lib/client/request";
 import type { ProcessingStatus } from "@/types/processing";
 import type { Role } from "@/types/profile";
@@ -302,7 +303,7 @@ export function FollowUp() {
   const currentPage = data?.page ?? page;
   const counts = data?.counts ?? {};
   const firstLoad = loading && !data;
-  const colSpan = isAdmin ? 8 : 7;
+  const colSpan = isAdmin ? 9 : 8;
 
   const rangeStart = total === 0 ? 0 : (currentPage - 1) * PAGE_SIZE + 1;
   const rangeEnd = total === 0 ? 0 : rangeStart + (data?.records.length ?? 0) - 1;
@@ -451,6 +452,9 @@ export function FollowUp() {
                   <th scope="col" className="px-4 py-3 font-medium">
                     Follow-Up Message
                   </th>
+                  <th scope="col" className="px-4 py-3 font-medium">
+                    Download
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
@@ -532,6 +536,9 @@ export function FollowUp() {
                         </td>
                         <td className="px-4 py-3">
                           <CopyMessageButton message={r.followUpMessage} label={`${TABS[tab - 1]?.label ?? "follow-up"} message`} />
+                        </td>
+                        <td className="px-4 py-3">
+                          <JobDocumentDownloads runId={r.id} />
                         </td>
                       </tr>
                       {open ? (
