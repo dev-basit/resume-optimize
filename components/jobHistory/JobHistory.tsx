@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { JobDocumentDownloads } from "@/components/followUp/JobDocumentDownloads";
 import { PageHeader } from "@/components/layout/Sidebar";
 import { Alert, Chip, Spinner, Toggle, buttonStyles, cx, inputStyles, labelStyles } from "@/components/resume/ui";
 import { JobHistoryTableSkeleton } from "@/components/ui/Skeleton";
@@ -509,6 +510,9 @@ export function JobHistory() {
                       <span aria-hidden>{sort === "newest" ? "↓" : "↑"}</span>
                     </button>
                   </th>
+                  <th scope="col" className="px-4 py-3 font-medium">
+                    Download
+                  </th>
                   <th scope="col" className="min-w-[7rem] px-4 py-3 font-medium">
                     Follow Up
                   </th>
@@ -586,6 +590,9 @@ export function JobHistory() {
                       <div className="whitespace-nowrap text-zinc-500 dark:text-zinc-400">
                         {formatTime(r.createdAt)}
                       </div>
+                    </td>
+                    <td className="px-4 py-3">
+                      <JobDocumentDownloads runId={r.id} />
                     </td>
                     <td className="px-4 py-3">
                       <Toggle
